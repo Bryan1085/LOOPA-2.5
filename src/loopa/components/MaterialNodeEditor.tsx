@@ -2164,6 +2164,49 @@ export const MaterialNodeEditor: React.FC<MaterialNodeEditorProps> = ({
     const isInputFocused =
       event.target instanceof HTMLElement &&
       event.target.closest("input, select, textarea");
+    if (isInputFocused) return;
+    const key = event.key.toLowerCase();
+    const hasCommandModifier = event.ctrlKey || event.metaKey;
+    if (
+      key === "a" &&
+      event.shiftKey &&
+      !hasCommandModifier &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      setNodeSearch("");
+      setNodePickerOpen(true);
+      return;
+    }
+    if (key === "a" && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      setSelectedNodeIds(new Set(graph.nodes.map((node) => node.id)));
+      return;
+    }
+    if (
+      key === "d" &&
+      event.shiftKey &&
+      !hasCommandModifier &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      duplicateSelection();
+      return;
+    }
+    if (
+      key === "x" &&
+      !event.shiftKey &&
+      !hasCommandModifier &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      removeSelectedNodes();
+      return;
+    }
     if (
       (event.ctrlKey || event.metaKey) &&
       event.key.toLowerCase() === "d" &&
@@ -2171,15 +2214,16 @@ export const MaterialNodeEditor: React.FC<MaterialNodeEditorProps> = ({
       !isInputFocused
     ) {
       event.preventDefault();
+      event.stopPropagation();
       duplicateSelection();
       return;
     }
     if (
       (event.key === "Delete" || event.key === "Backspace") &&
-      selectedNodeIds.size > 0 &&
       !isInputFocused
     ) {
       event.preventDefault();
+      event.stopPropagation();
       removeSelectedNodes();
     }
   };

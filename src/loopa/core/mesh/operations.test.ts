@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EditableMesh } from './EditableMesh';
 import {
+  appendTransformedMeshGeometry,
   appendMeshGeometry,
   duplicateSelectedGeometry,
   selectConnectedComponents,
@@ -42,6 +43,43 @@ describe('mesh component selection and duplication', () => {
     expect(target.edges).toHaveLength(source.edges.length + 3);
     expect(target.faces).toHaveLength(source.faces.length + 1);
     expect(appended.faceIds.get(firstFace.id)).not.toBe(firstFace.id);
+  });
+
+  it('joins transformed geometry into the target object coordinate space', () => {
+    const source = new EditableMesh();
+    const vertices = [
+      source.addVertex(0, 0, 0),
+      source.addVertex(1, 0, 0),
+      source.addVertex(0, 1, 0),
+    ];
+    const face = source.addFace(
+      vertices.map((vertex) => vertex.id),
+      'source-material',
+    );
+    if (!face) throw new Error('Failed to create source face');
+
+    const target = new EditableMesh();
+    const appended = appendTransformedMeshGeometry(
+      target,
+      source,
+      {
+        position: [5, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+      },
+      {
+        position: [2, 0, 0],
+        rotation: [0, 0, 0],
+        scale: [1, 1, 1],
+      },
+    );
+
+    const joinedVertexId = appended.vertexIds.get(vertices[0].id);
+    expect(joinedVertexId).toBeDefined();
+    expect(target.getVertex(joinedVertexId!)?.position).toEqual([3, 0, 0]);
+    expect(target.getFace(appended.faceIds.get(face.id)!)?.materialId).toBe(
+      'source-material',
+    );
   });
 
   it('selects only the disconnected island containing the seed component', () => {

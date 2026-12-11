@@ -2669,6 +2669,50 @@ export const NodeEditorCanvas = forwardRef<
         target.closest('input, select, textarea, [contenteditable="true"]'),
       );
       if (isInputFocused) return;
+      const key = event.key.toLowerCase();
+      const hasCommandModifier = event.ctrlKey || event.metaKey;
+      if (
+        key === 'a' &&
+        event.shiftKey &&
+        !hasCommandModifier &&
+        !event.altKey
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        openAddNodePopup();
+        return;
+      }
+      if (key === 'a' && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        event.stopPropagation();
+        setSelectedNodeIds(
+          new Set(latestGraphRef.current.nodes.map((node) => node.id)),
+        );
+        return;
+      }
+      if (
+        key === 'd' &&
+        event.shiftKey &&
+        !hasCommandModifier &&
+        !event.altKey
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        duplicateSelection();
+        return;
+      }
+      if (
+        key === 'x' &&
+        !event.shiftKey &&
+        !hasCommandModifier &&
+        !event.altKey
+      ) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (selectedLinkId) removeLinkById(selectedLinkId);
+        else removeSelectedNodes();
+        return;
+      }
       if (event.key === ' ') {
         event.preventDefault();
         setSpacePressed(true);
@@ -2680,6 +2724,7 @@ export const NodeEditorCanvas = forwardRef<
         !isInputFocused
       ) {
         event.preventDefault();
+        event.stopPropagation();
         duplicateSelection();
         return;
       }
@@ -2689,11 +2734,13 @@ export const NodeEditorCanvas = forwardRef<
       ) {
         if (selectedLinkId) {
           event.preventDefault();
+          event.stopPropagation();
           removeLinkById(selectedLinkId);
           return;
         }
         if (selectedNodeIds.size > 0) {
           event.preventDefault();
+          event.stopPropagation();
           removeSelectedNodes();
         }
       }

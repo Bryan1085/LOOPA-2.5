@@ -7,6 +7,7 @@ import { EditableMesh, Vec3 } from '../core/mesh/EditableMesh';
 import {
   applyObjectTransformToMesh,
   appendMeshGeometry,
+  appendTransformedMeshGeometry,
   centerMeshOrigin,
   computeDerivedEditSelection,
   deleteSelectedComponents,
@@ -127,6 +128,10 @@ import {
   SubdivideParams,
 } from '../core/mesh/advancedOperations';
 import { connectVertexPathMesh } from '../core/mesh/connectVertexPath';
+import {
+  applySelectionTool,
+  SelectionTool,
+} from '../core/mesh/selectionTools';
 import { flipNormalsMesh, recalculateOutsideMesh } from '../core/mesh/normals';
 import {
   PROPORTIONAL_FALLOFF_LIST,
@@ -134,6 +139,8 @@ import {
   ProportionalEditingSettings,
   ProportionalFalloff,
   applyProportionalMove,
+  applyProportionalRotate,
+  applyProportionalScale,
   buildProportionalDistanceField,
   clampProportionalRadius,
   computeProportionalWeights,
@@ -350,7 +357,8 @@ export type EditOperatorType =
   | 'merge'
   | 'merge_by_distance'
   | 'dissolve_limited'
-  | 'bridge_loops';
+  | 'bridge_loops'
+  | SelectionTool;
 
 export type EditOperatorParams =
   | { type: 'extrude'; params: ExtrudeParams }
@@ -361,7 +369,10 @@ export type EditOperatorParams =
   | { type: 'merge'; params: MergeParams }
   | { type: 'merge_by_distance'; params: MergeByDistanceParams }
   | { type: 'dissolve_limited'; params: LimitedDissolveParams }
-  | { type: 'bridge_loops'; params: BridgeEdgeLoopsParams };
+  | { type: 'bridge_loops'; params: BridgeEdgeLoopsParams }
+  | { type: 'circle'; params: Record<string, never> }
+  | { type: 'flatten'; params: Record<string, never> }
+  | { type: 'smooth'; params: { factor: number; iterations: number } };
 
 export interface EditOperatorSession {
   objectId: string;
@@ -371,13 +382,18 @@ export interface EditOperatorSession {
   config: EditOperatorParams;
 }
 
-export type ModalGMode = 'move' | 'vertex_slide' | 'edge_slide';
+export type ModalGMode =
+  | 'move'
+  | 'rotate'
+  | 'scale'
+  | 'vertex_slide'
+  | 'edge_slide';
 
 export interface ModalTransformState {
   mode: ModalGMode;
   clamp: boolean;
   commitOnRelease?: boolean;
-  source?: 'g_button' | 'move_tool';
+  source?: 'g_button' | 'move_tool' | 'keyboard';
 }
 
 interface HistorySnapshot {
@@ -2827,6 +2843,80 @@ export function useModelerStore() {
     [makeSnapshot, markTimelapseOp, projectMaterials, pushHistory],
   );
 
+  const updateObjectVisibility = useCallback(
+    (objectIds: string[], visible: boolean, label: string) => {
+      if (objectIds.length === 0) return;
+      const changedIds = new Set(objectIds);
+      pushHistory(makeSnapshot());
+      markTimelapseOp('toggle_visibility', label);
+      setProject((p) =>
+        updateActiveScene(p, (scene) => {
+          const updatedScene: SceneData = {
+            ...scene,
+            objects: scene.objects.map((object) =>
+              changedIds.has(object.id) ? { ...object, visible } : object,
+            ),
+          };
+          return applyObjectVersionsAndSyncProcedural(
+            updatedScene,
+            objectIds,
+            {},
+            p.materials ?? projectMaterials,
+          ).nextScene;
+        }),
+      );
+      setHasUnsavedChanges(true);
+    },
+    [makeSnapshot, markTimelapseOp, projectMaterials, pushHistory],
+  );
+
+  const hideSelectedObjects = useCallback(() => {
+    const ids = new Set(selectedObjectIds);
+    if (selectedObjectId) ids.add(selectedObjectId);
+    const visibleIds = activeObjects
+      .filter((object) => ids.has(object.id) && object.visible)
+      .map((object) => object.id);
+    if (visibleIds.length === 0) {
+      showToast('Selecciona uno o más objetos visibles para ocultarlos');
+      return;
+    }
+    updateObjectVisibility(visibleIds, false, 'Ocultar objetos seleccionados');
+  }, [
+    activeObjects,
+    selectedObjectId,
+    selectedObjectIds,
+    showToast,
+    updateObjectVisibility,
+  ]);
+
+  const hideUnselectedObjects = useCallback(() => {
+    const selectedIds = new Set(selectedObjectIds);
+    if (selectedObjectId) selectedIds.add(selectedObjectId);
+    if (selectedIds.size === 0) {
+      showToast('Selecciona objetos que quieras mantener visibles');
+      return;
+    }
+    const ids = activeObjects
+      .filter((object) => object.visible && !selectedIds.has(object.id))
+      .map((object) => object.id);
+    if (ids.length === 0) {
+      showToast('No hay otros objetos visibles para ocultar');
+      return;
+    }
+    updateObjectVisibility(ids, false, 'Ocultar objetos no seleccionados');
+  }, [activeObjects, selectedObjectId, selectedObjectIds, showToast, updateObjectVisibility]);
+
+  const unhideAllObjects = useCallback(() => {
+    const ids = activeObjects
+      .filter((object) => !object.visible)
+      .map((object) => object.id);
+    if (ids.length === 0) {
+      showToast('No hay objetos ocultos');
+      return;
+    }
+    updateObjectVisibility(ids, true, 'Mostrar todos los objetos ocultos');
+  }, [activeObjects, showToast, updateObjectVisibility]);
+
   const toggleObjectLock = useCallback(
     (objectId: string) => {
       pushHistory(makeSnapshot());
@@ -2921,6 +3011,200 @@ export function useModelerStore() {
     if (!selectedObject) return;
     duplicateObjectById(selectedObject.id);
   }, [duplicateObjectById, selectedObject]);
+
+  const applyKeyboardTransform = useCallback(
+    (mode: 'move' | 'rotate' | 'scale', axis: 'x' | 'y' | 'z', amount: number) => {
+      if (!Number.isFinite(amount)) return;
+      if (mode === 'scale' && amount === 0) {
+        showToast('La escala no puede ser cero');
+        return;
+      }
+
+      const axisIndex = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
+      if (workMode === 'edit') {
+        if (!selectedObject || selectedComponentIds.size === 0) {
+          showToast('Selecciona geometría en Modo Edición para transformarla');
+          return;
+        }
+        if (isProceduralObject(selectedObject, activeObjects)) {
+          showToast(PROCEDURAL_PROTECTED_NOTICE);
+          return;
+        }
+        if (selectedObject.locked) {
+          showToast('Desbloquea el objeto antes de transformarlo');
+          return;
+        }
+
+        const beforeMesh = EditableMesh.fromJSON(selectedObject.mesh);
+        const afterMesh = beforeMesh.clone();
+        const vertexIds = afterMesh.getVertexIdsFromSelection(
+          editSelectionMode,
+          selectedComponentIds,
+        );
+        const pivot = afterMesh.computeCentroid(vertexIds);
+        if (!pivot || vertexIds.size === 0) {
+          showToast('La selección no contiene vértices transformables');
+          return;
+        }
+
+        const axisVector = new THREE.Vector3(
+          axisIndex === 0 ? 1 : 0,
+          axisIndex === 1 ? 1 : 0,
+          axisIndex === 2 ? 1 : 0,
+        );
+        const proportional = settings.proportionalEditing;
+        if (proportional.enabled) {
+          const field = buildProportionalDistanceField(
+            beforeMesh,
+            editSelectionMode,
+            selectedComponentIds,
+            {
+              connectedOnly: proportional.connectedOnly,
+              objectScale: selectedObject.transform.scale,
+            },
+          );
+          const weights = computeProportionalWeights(
+            field,
+            proportional.radius,
+            proportional.falloff,
+          );
+          if (mode === 'move') {
+            const delta: Vec3 = [0, 0, 0];
+            delta[axisIndex] = amount;
+            applyProportionalMove(afterMesh, weights, delta);
+          } else if (mode === 'rotate') {
+            applyProportionalRotate(
+              afterMesh,
+              weights,
+              new THREE.Quaternion().setFromAxisAngle(
+                axisVector,
+                THREE.MathUtils.degToRad(amount),
+              ),
+              pivot,
+            );
+          } else {
+            const scale: Vec3 = [1, 1, 1];
+            scale[axisIndex] = amount;
+            applyProportionalScale(afterMesh, weights, scale, pivot);
+          }
+        } else {
+          let deltaMatrix: THREE.Matrix4;
+          if (mode === 'move') {
+            const delta: Vec3 = [0, 0, 0];
+            delta[axisIndex] = amount;
+            deltaMatrix = new THREE.Matrix4().makeTranslation(...delta);
+          } else if (mode === 'rotate') {
+            deltaMatrix = new THREE.Matrix4().makeRotationAxis(
+              axisVector,
+              THREE.MathUtils.degToRad(amount),
+            );
+          } else {
+            const scale: Vec3 = [1, 1, 1];
+            scale[axisIndex] = amount;
+            deltaMatrix = new THREE.Matrix4().makeScale(...scale);
+          }
+          const pivotVector = new THREE.Vector3(...pivot);
+          const aroundPivot = new THREE.Matrix4()
+            .makeTranslation(pivotVector.x, pivotVector.y, pivotVector.z)
+            .multiply(deltaMatrix)
+            .multiply(
+              new THREE.Matrix4().makeTranslation(
+                -pivotVector.x,
+                -pivotVector.y,
+                -pivotVector.z,
+              ),
+            );
+          for (const id of vertexIds) {
+            const vertex = afterMesh.getVertex(id);
+            if (!vertex) continue;
+            const position = new THREE.Vector3(...vertex.position).applyMatrix4(
+              aroundPivot,
+            );
+            vertex.position = [position.x, position.y, position.z];
+          }
+        }
+        commitMeshEditFromGizmo(selectedObject.id, beforeMesh, afterMesh);
+        return;
+      }
+
+      const selectedIds = new Set(selectedObjectIds);
+      if (selectedObjectId) selectedIds.add(selectedObjectId);
+      const targets = activeObjects.filter((object) => selectedIds.has(object.id));
+      if (targets.length === 0) {
+        showToast('Selecciona uno o más objetos para transformarlos');
+        return;
+      }
+      if (targets.some((object) => object.locked)) {
+        showToast('Desbloquea los objetos seleccionados antes de transformarlos');
+        return;
+      }
+
+      const pivot = new THREE.Vector3();
+      for (const object of targets) {
+        pivot.add(new THREE.Vector3(...object.transform.position));
+      }
+      pivot.multiplyScalar(1 / targets.length);
+      const axisVector = new THREE.Vector3(
+        axisIndex === 0 ? 1 : 0,
+        axisIndex === 1 ? 1 : 0,
+        axisIndex === 2 ? 1 : 0,
+      );
+      const rotationDelta = new THREE.Quaternion().setFromAxisAngle(
+        axisVector,
+        THREE.MathUtils.degToRad(amount),
+      );
+      const changes = targets.map((object) => {
+        const before = object.transform;
+        const position = new THREE.Vector3(...before.position);
+        const rotation = new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(...before.rotation, 'XYZ'),
+        );
+        const scale: Vec3 = [...before.scale];
+        if (mode === 'move') {
+          position.setComponent(
+            axisIndex,
+            position.getComponent(axisIndex) + amount,
+          );
+        } else if (mode === 'rotate') {
+          position.sub(pivot).applyQuaternion(rotationDelta).add(pivot);
+          rotation.premultiply(rotationDelta);
+        } else {
+          const factor = amount;
+          position.setComponent(
+            axisIndex,
+            pivot.getComponent(axisIndex) +
+              (position.getComponent(axisIndex) - pivot.getComponent(axisIndex)) *
+                factor,
+          );
+          scale[axisIndex] *= factor;
+        }
+        const euler = new THREE.Euler().setFromQuaternion(rotation, 'XYZ');
+        return {
+          id: object.id,
+          before,
+          after: {
+            position: [position.x, position.y, position.z] as Vec3,
+            rotation: [euler.x, euler.y, euler.z] as Vec3,
+            scale,
+          },
+        };
+      });
+      commitObjectTransformsFromGizmo(changes);
+    },
+    [
+      activeObjects,
+      commitMeshEditFromGizmo,
+      commitObjectTransformsFromGizmo,
+      editSelectionMode,
+      selectedComponentIds,
+      selectedObject,
+      selectedObjectId,
+      selectedObjectIds,
+      settings.proportionalEditing,
+      showToast,
+      workMode,
+    ],
+  );
 
   const applyObjectTransform = useCallback(() => {
     if (!selectedObject) {
@@ -3304,6 +3588,129 @@ export function useModelerStore() {
     selectedObjectIds,
     setSingleSelectedObject,
     showToast,
+  ]);
+
+  const joinSelectedObjects = useCallback(() => {
+    if (workMode !== 'object') {
+      showToast('Cambia a Modo Objeto para unir objetos');
+      return;
+    }
+    const ids = new Set(selectedObjectIds);
+    if (selectedObjectId) ids.add(selectedObjectId);
+    const targets = activeObjects.filter((object) => ids.has(object.id));
+    if (targets.length < 2) {
+      showToast('Selecciona al menos dos objetos para unirlos');
+      return;
+    }
+    const target = targets.find((object) => object.id === selectedObjectId) ?? targets[0];
+    if (
+      targets.some(
+        (object) =>
+          object.objectType !== 'mesh' ||
+          object.locked ||
+          object.modifiers.length > 0 ||
+          isProceduralObject(object, activeObjects),
+      )
+    ) {
+      showToast(
+        'Solo puedes unir mallas desbloqueadas sin modificadores ni geometría procedural',
+      );
+      return;
+    }
+
+    const joinedMesh = new EditableMesh();
+    const materialNames = new Set(projectMaterials.map((material) => material.name));
+    const newMaterials: MaterialAsset[] = [];
+    for (const object of targets) {
+      let fallbackMaterialId =
+        object.materialId &&
+        projectMaterials.some((material) => material.id === object.materialId)
+          ? object.materialId
+          : undefined;
+      const sharesTargetMaterial =
+        object.material.color === target.material.color &&
+        object.material.roughness === target.material.roughness &&
+        object.material.metalness === target.material.metalness;
+      if (!fallbackMaterialId && !sharesTargetMaterial) {
+        const baseName = `${object.name} Material`;
+        let materialName = baseName;
+        let suffix = 2;
+        while (materialNames.has(materialName)) {
+          materialName = `${baseName} ${suffix++}`;
+        }
+        const material = createMaterialAsset({
+          name: materialName,
+          baseColor: object.material.color,
+          roughness: object.material.roughness,
+          metallic: object.material.metalness,
+        });
+        materialNames.add(material.name);
+        newMaterials.push(material);
+        fallbackMaterialId = material.id;
+      }
+      const sourceMesh = EditableMesh.fromJSON(object.mesh);
+      if (fallbackMaterialId) {
+        for (const face of sourceMesh.faces) {
+          if (!face.materialId) face.materialId = fallbackMaterialId;
+        }
+      }
+      appendTransformedMeshGeometry(
+        joinedMesh,
+        sourceMesh,
+        object.transform,
+        target.transform,
+      );
+    }
+    joinedMesh.clearCustomNormals();
+    const removedIds = targets
+      .filter((object) => object.id !== target.id)
+      .map((object) => object.id);
+    const targetIds = targets.map((object) => object.id);
+    pushHistory(makeSnapshot());
+    markTimelapseOp('join_objects', `Unir ${targets.length} objetos`);
+    setProject((p) => {
+      const materials = [...(p.materials ?? projectMaterials), ...newMaterials];
+      const updatedProject = updateActiveScene(p, (scene) => {
+        const updatedScene: SceneData = {
+          ...scene,
+          objects: scene.objects
+            .filter((object) => !removedIds.includes(object.id))
+            .map((object) =>
+              object.id === target.id
+                ? { ...object, mesh: joinedMesh.toJSON(), multires: undefined }
+                : object,
+            ),
+        };
+        return applyObjectVersionsAndSyncProcedural(
+          updatedScene,
+          targetIds,
+          { geometry: true },
+          materials,
+        ).nextScene;
+      });
+      return { ...updatedProject, materials };
+    });
+    setSelectedObjectId(target.id);
+    setSelectedObjectIds(new Set([target.id]));
+    setSelectedComponentIds(new Set());
+    savedEditSelectionsRef.current.delete(target.id);
+    for (const id of removedIds) {
+      savedEditSelectionsRef.current.delete(id);
+      simulationStoreRef.current.resetObject(id);
+    }
+    setHasUnsavedChanges(true);
+    setMeshRevision((revision) => revision + 1);
+    showToast(`Unidos ${targets.length} objetos en "${target.name}"`);
+  }, [
+    activeObjects,
+    makeSnapshot,
+    markTimelapseOp,
+    projectMaterials,
+    pushHistory,
+    selectedObjectId,
+    selectedObjectIds,
+    showToast,
+    workMode,
   ]);
 
   /* ==========================================================================
@@ -5267,6 +5674,37 @@ export function useModelerStore() {
     setSelectedObjectIds(new Set());
   }, [workMode]);
 
+  const invertSelection = useCallback(() => {
+    if (workMode === 'edit' && selectedObject) {
+      const mesh = EditableMesh.fromJSON(selectedObject.mesh);
+      const allIds = selectAllComponents(mesh, editSelectionMode);
+      for (const id of selectedComponentIds) allIds.delete(id);
+      setSelectedComponentIds(allIds);
+      return;
+    }
+    if (workMode === 'object') {
+      const visibleIds = activeObjects
+        .filter((object) => object.visible)
+        .map((object) => object.id);
+      const nextIds = new Set(
+        visibleIds.filter((id) => !selectedObjectIds.has(id)),
+      );
+      setSelectedObjectIds(nextIds);
+      setSelectedObjectId((current) =>
+        current && nextIds.has(current)
+          ? current
+          : nextIds.values().next().value ?? null,
+      );
+    }
+  }, [
+    activeObjects,
+    editSelectionMode,
+    selectedComponentIds,
+    selectedObject,
+    selectedObjectIds,
+    workMode,
+  ]);
+
   const hasHiddenComponents = useMemo(() => {
     if (!selectedObject || workMode !== 'edit') return false;
     const source = resolveInstanceSourceObject(selectedObject, activeObjects);
@@ -5345,6 +5783,56 @@ export function useModelerStore() {
     pushHistory,
     selectedObject,
     activeObjects,
+    showToast,
+    workMode,
+  ]);
+
+  const hideUnselectedEditComponents = useCallback(() => {
+    if (!selectedObject || workMode !== 'edit') return;
+    if (selectedComponentIds.size === 0) {
+      showToast('Selecciona los elementos que quieres mantener visibles');
+      return;
+    }
+    const sourceObj = resolveInstanceSourceObject(selectedObject, activeObjects);
+    const mesh = EditableMesh.fromJSON(sourceObj.mesh);
+    const selected = new Set(selectedComponentIds);
+    const unselectedIds = Array.from(
+      selectAllComponents(mesh, editSelectionMode),
+    ).filter((id) => !selected.has(id));
+    if (unselectedIds.length === 0) {
+      showToast('No hay otros elementos visibles para ocultar');
+      return;
+    }
+    pushHistory(makeSnapshot());
+    const count = mesh.hideComponents(editSelectionMode, new Set(unselectedIds));
+    if (count === 0) {
+      showToast('No se pudieron ocultar los elementos no seleccionados');
+      return;
+    }
+    mesh.clearCustomNormals();
+    const updatedMeshJson = mesh.toJSON();
+    markTimelapseOp('hide_components', 'Ocultar elementos no seleccionados');
+    setProject((p) =>
+      updateActiveScene(p, (scene) => ({
+        ...scene,
+        objects: scene.objects.map((object) =>
+          object.id === sourceObj.id
+            ? { ...object, mesh: updatedMeshJson }
+            : object,
+        ),
+      })),
+    );
+    setHasUnsavedChanges(true);
+    setMeshRevision((revision) => revision + 1);
+    showToast(`Ocultados ${count} elementos no seleccionados`);
+  }, [
+    activeObjects,
+    editSelectionMode,
+    makeSnapshot,
+    markTimelapseOp,
+    pushHistory,
+    selectedComponentIds,
+    selectedObject,
     showToast,
     workMode,
   ]);
@@ -7409,6 +7897,31 @@ export function useModelerStore() {
         return;
       }
 
+      if (type === 'circle' || type === 'flatten' || type === 'smooth') {
+        const preview = applySelectionTool(
+          mesh.clone(),
+          editSelectionMode,
+          new Set(baseIds),
+          type,
+          type === 'smooth' ? { factor: 0.5, iterations: 1 } : undefined,
+        );
+        if (preview.error) {
+          showToast(preview.error);
+          return;
+        }
+        setOperatorSession({
+          objectId: selectedObject.id,
+          baseMesh: selectedObject.mesh,
+          baseSelectionMode: editSelectionMode,
+          baseSelectedIds: baseIds,
+          config:
+            type === 'smooth'
+              ? { type, params: { factor: 0.5, iterations: 1 } }
+              : { type, params: {} },
+        });
+        return;
+      }
+
       if (selectedComponentIds.size === 0) {
         showToast('Selecciona al menos un componente antes de aplicar la herramienta');
         return;
@@ -7762,6 +8275,38 @@ export function useModelerStore() {
       };
     }
 
+    if (
+      cfg.type === 'circle' ||
+      cfg.type === 'flatten' ||
+      cfg.type === 'smooth'
+    ) {
+      const selectionResult = applySelectionTool(
+        baseMesh,
+        mode,
+        baseSel,
+        cfg.type,
+        cfg.type === 'smooth' ? cfg.params : undefined,
+      );
+      return {
+        previewMesh: selectionResult.error
+          ? null
+          : selectionResult.mesh.toJSON(),
+        previewSelectedIds: selectionResult.error
+          ? null
+          : selectionResult.nextSelectedIds,
+        previewNextMode: null,
+        effectiveOperatorMode: null,
+        loopCutSegments: [] as [Vec3, Vec3][],
+        loopCutRingEdgeIds: [] as string[],
+        loopCutFaceIds: [] as string[],
+        loopCutIsClosed: false,
+        loopCutError: null,
+        operatorError: selectionResult.error ?? null,
+        operatorStatusMessage: null,
+        mergedCount: 0,
+      };
+    }
+
     let res;
     let effectiveOperatorMode: EditSelectionMode | null = null;
     if (cfg.type === 'extrude') {
@@ -7898,6 +8443,9 @@ export function useModelerStore() {
       merge_by_distance: 'Fusionar por distancia',
       dissolve_limited: 'Disolver geometría',
       bridge_loops: 'Puente entre bucles',
+      circle: 'Circular selección',
+      flatten: 'Aplanar selección',
+      smooth: 'Suavizar selección',
     };
     markTimelapseOp(
       `operator_${cfg.type}`,
@@ -8542,6 +9090,47 @@ export function useModelerStore() {
     workMode,
   ]);
 
+  const triggerKeyboardTransform = useCallback(
+    (mode: 'move' | 'rotate' | 'scale') => {
+      setOperatorSession(null);
+      releaseScreenModifiers();
+      setAxisConstraintState('free');
+      setActiveToolState(mode);
+      saveLastGizmoMode(mode);
+      if (mode === 'move') setMoveSubModeState('free');
+
+      if (!selectedObject) {
+        setModalTransform(null);
+        showToast('Selecciona un objeto o geometría para transformarlo');
+        return;
+      }
+      if (selectedObject.locked) {
+        setModalTransform(null);
+        showToast('El objeto está bloqueado');
+        return;
+      }
+      if (workMode === 'edit' && selectedComponentIds.size === 0) {
+        setModalTransform(null);
+        showToast('Selecciona geometría en Modo Edición para transformarla');
+        return;
+      }
+
+      setModalTransform({
+        mode,
+        clamp: true,
+        commitOnRelease: false,
+        source: 'keyboard',
+      });
+    },
+    [
+      releaseScreenModifiers,
+      selectedComponentIds.size,
+      selectedObject,
+      showToast,
+      workMode,
+    ],
+  );
+
   const triggerGHoldSlide = useCallback(() => {
     setOperatorSession(null);
     releaseScreenModifiers();
@@ -8755,12 +9344,12 @@ export function useModelerStore() {
 
   const completeModalTransform = useCallback(
     (committed: boolean) => {
-      if (committed) {
+      if (committed || modalTransform?.source === 'keyboard') {
         setModalTransform(null);
         setMoveSubModeState(axisConstraint === 'free' ? 'free' : 'axis');
       }
     },
-    [axisConstraint],
+    [axisConstraint, modalTransform?.source],
   );
 
   return {
@@ -8835,6 +9424,7 @@ export function useModelerStore() {
     setActiveTool,
     setMoveSubMode,
     triggerGQuickTapMove,
+    triggerKeyboardTransform,
     triggerGHoldSlide,
     setModalTransformClamp,
     cancelModalTransform,
@@ -8897,14 +9487,19 @@ export function useModelerStore() {
     commitMeshEditFromGizmo,
     renameObject,
     toggleObjectVisibility,
+    hideSelectedObjects,
+    hideUnselectedObjects,
+    unhideAllObjects,
     toggleObjectLock,
     duplicateSelectedObject,
     duplicateObjectById,
+    applyKeyboardTransform,
     applyObjectTransform,
     centerObjectOrigin,
     separateSelectedGeometry,
     deleteObject,
     deleteSelectedObjects,
+    joinSelectedObjects,
     createScene,
     switchScene,
     renameScene,
@@ -8952,9 +9547,11 @@ export function useModelerStore() {
     duplicateSelectedEditComponents,
     selectAllSceneObjects,
     deselectAllSceneObjects,
+    invertSelection,
     deleteSelectedEditComponents,
     hasHiddenComponents,
     hideSelectedEditComponents,
+    hideUnselectedEditComponents,
     unhideAllEditComponents,
     executeContextualDelete,
     executeFillSelection,

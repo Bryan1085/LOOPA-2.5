@@ -15,6 +15,7 @@ import {
   applyTransformToVertices,
   computeDerivedEditSelection,
 } from '../core/mesh/operations';
+import { ExtrudeAxis } from '../core/mesh/advancedOperations';
 import {
   DEFAULT_PROPORTIONAL_EDITING_SETTINGS,
   ProportionalDistanceField,
@@ -152,7 +153,12 @@ export interface BoxSelectOverlayState {
   additive: boolean;
 }
 
-export type ModalGMode = 'move' | 'vertex_slide' | 'edge_slide';
+export type ModalGMode =
+  | 'move'
+  | 'rotate'
+  | 'scale'
+  | 'vertex_slide'
+  | 'edge_slide';
 
 export interface ModalTransformStatus {
   active: boolean;
@@ -160,6 +166,12 @@ export interface ModalTransformStatus {
   label: string;
   deltaText: string;
   clamped?: boolean;
+  guide?: {
+    originX: number;
+    originY: number;
+    pointerX: number;
+    pointerY: number;
+  };
 }
 
 export interface ViewportCallbacks {
@@ -262,6 +274,7 @@ const _mat4A = new THREE.Matrix4();
 const _mat4B = new THREE.Matrix4();
 const _mat4C = new THREE.Matrix4();
 const _quat = new THREE.Quaternion();
+const _identityQuat = new THREE.Quaternion();
 const _tbQuat = new THREE.Quaternion();
 const _tbQuatStart = new THREE.Quaternion();
 const _euler = new THREE.Euler();
@@ -498,6 +511,9 @@ export class ViewportEngine {
   private modalMoved = false;
   private modalStartX = 0;
   private modalStartY = 0;
+  private modalPivotScreen = new THREE.Vector2();
+  private modalStartAngle = 0;
+  private modalStartRadius = 0;
   private modalStartObjPos = new THREE.Vector3();
   private modalDragPlane = new THREE.Plane();
   private modalDragStartPointWorld = new THREE.Vector3();
@@ -1156,10 +1172,16 @@ export class ViewportEngine {
     this.orbitControls.panSpeed = 0.85;
     this.orbitControls.minDistance = 0.6;
     this.orbitControls.maxDistance = 120;
+    this.orbitControls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE;
     this.orbitControls.touches = {
       ONE: THREE.TOUCH.ROTATE,
       TWO: THREE.TOUCH.DOLLY_PAN,
     };
+    this.renderer.domElement.addEventListener(
+      'pointerdown',
+      this.configureMiddleMouseAction,
+      true,
+    );
 
     this.orbitControls.addEventListener('start', () => {
       this.isOrbitDragging = true;
@@ -1933,9 +1955,15 @@ export class ViewportEngine {
     isBoxSelectBlocking = false,
   ): void {
     this.isBoxSelectBlocking = isBoxSelectBlocking;
+    const isShiftMiddlePan =
+      modifiers.shift &&
+      activePointers.size === 1 &&
+      Array.from(activePointers.values()).some(
+        (pointer) => pointer.pointerType === 'mouse' && pointer.button === 1,
+      );
     if (
       isBoxSelectBlocking ||
-      modifiers.shift ||
+      (modifiers.shift && !isShiftMiddlePan) ||
       this.isTrackballDragging ||
       this.isModalDragging ||
       this.sculptStrokeSession !== null
@@ -1992,6 +2020,13 @@ export class ViewportEngine {
     };
     this.orbitControls.enabled = !this.isAnyTransformDragging();
   }
+
+  private configureMiddleMouseAction = (event: PointerEvent): void => {
+    if (event.button !== 1) return;
+    event.preventDefault();
+    this.orbitControls.mouseButtons.MIDDLE =
+      event.ctrlKey || event.metaKey ? THREE.MOUSE.DOLLY : THREE.MOUSE.ROTATE;
+  };
 
   private handleLongPressContext(clientX: number, clientY: number, pointerType: string): void {
     if (this.loopCutPreviewMode || this.workMode === 'sculpt') return;
@@ -3247,6 +3282,51 @@ export class ViewportEngine {
    * G Button Modal Transform: Move (tap) & Vertex / Edge Slide (hold)
    * ========================================================================== */
 
+  public beginKeyboardTransform(
+    mode: 'move' | 'rotate' | 'scale',
+    clientX: number,
+    clientY: number,
+  ): boolean {
+    if (this.isModalDragging) this.cancelModalTransform();
+    this.modalTransformMode = mode;
+    this.modalTransformCommitOnRelease = false;
+    this.axisConstraint = 'free';
+    this.startModalTransform(clientX, clientY);
+    return this.isModalDragging;
+  }
+
+  public updateKeyboardTransform(clientX: number, clientY: number): void {
+    if (
+      this.isModalDragging &&
+      (this.modalTransformMode === 'move' ||
+        this.modalTransformMode === 'rotate' ||
+        this.modalTransformMode === 'scale')
+    ) {
+      this.updateModalTransform(clientX, clientY);
+    }
+  }
+
+  public confirmKeyboardTransform(): void {
+    if (
+      this.isModalDragging &&
+      (this.modalTransformMode === 'move' ||
+        this.modalTransformMode === 'rotate' ||
+        this.modalTransformMode === 'scale')
+    ) {
+      this.endModalTransform();
+    }
+  }
+
+  public cancelKeyboardTransform(): void {
+    if (
+      this.modalTransformMode === 'move' ||
+      this.modalTransformMode === 'rotate' ||
+      this.modalTransformMode === 'scale'
+    ) {
+      this.cancelModalTransform();
+    }
+  }
+
   private canStartModalTransform(): boolean {
     if (
       !this.modalTransformMode ||
@@ -3260,7 +3340,11 @@ export class ViewportEngine {
     const visual = this.visuals.get(this.selectedObjectId);
     if (!visual || !visual.group.visible || visual.locked) return false;
 
-    if (this.modalTransformMode === 'move') {
+    if (
+      this.modalTransformMode === 'move' ||
+      this.modalTransformMode === 'rotate' ||
+      this.modalTransformMode === 'scale'
+    ) {
       if (this.workMode === 'object') return true;
       const vertIds = visual.baseEditableMesh.getVertexIdsFromSelection(
         this.editSelectionMode,
@@ -3313,6 +3397,87 @@ export class ViewportEngine {
     };
   }
 
+  public getEditSelectionPivotScreen(): { x: number; y: number } | null {
+    if (!this.selectedObjectId || this.workMode !== 'edit') return null;
+    const visual = this.visuals.get(this.selectedObjectId);
+    if (!visual) return null;
+    const vertexIds = visual.baseEditableMesh.getVertexIdsFromSelection(
+      this.editSelectionMode,
+      this.selectedComponentIds,
+    );
+    const centroid = visual.baseEditableMesh.computeCentroid(vertexIds);
+    if (!centroid) return null;
+    visual.group.updateMatrixWorld(true);
+    const worldPoint = new THREE.Vector3(...centroid).applyMatrix4(
+      visual.group.matrixWorld,
+    );
+    this.activeCamera.updateMatrixWorld(true);
+    return this.projectWorldPointToCanvasPx(worldPoint);
+  }
+
+  public getExtrudePointerDistanceDelta(
+    previousX: number,
+    previousY: number,
+    currentX: number,
+    currentY: number,
+    axis: ExtrudeAxis,
+  ): number {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const fallbackScale = 1 / Math.max(100, rect.height);
+    const pivot = this.getEditSelectionPivotScreen();
+    const deltaX = currentX - previousX;
+    const deltaY = currentY - previousY;
+    if (!pivot || axis === 'normal') return -deltaY * fallbackScale;
+
+    const visual = this.selectedObjectId
+      ? this.visuals.get(this.selectedObjectId)
+      : undefined;
+    if (!visual) return -deltaY * fallbackScale;
+    const vertexIds = visual.baseEditableMesh.getVertexIdsFromSelection(
+      this.editSelectionMode,
+      this.selectedComponentIds,
+    );
+    const centroid = visual.baseEditableMesh.computeCentroid(vertexIds);
+    if (!centroid) return -deltaY * fallbackScale;
+
+    const pivotWorld = new THREE.Vector3(...centroid);
+    visual.group.updateMatrixWorld(true);
+    pivotWorld.applyMatrix4(visual.group.matrixWorld);
+    const axisWorld = new THREE.Vector3(
+      axis === 'x' ? 1 : 0,
+      axis === 'y' ? 1 : 0,
+      axis === 'z' ? 1 : 0,
+    );
+    const originScreen = this.projectWorldPointToCanvasPx(pivotWorld);
+    const axisScreen = this.projectWorldPointToCanvasPx(
+      pivotWorld.clone().add(axisWorld),
+    );
+    const screenAxisX = axisScreen.x - originScreen.x;
+    const screenAxisY = axisScreen.y - originScreen.y;
+    const pixelsPerWorldUnit = Math.hypot(screenAxisX, screenAxisY);
+    if (!Number.isFinite(pixelsPerWorldUnit) || pixelsPerWorldUnit < 0.5) {
+      return -deltaY * fallbackScale;
+    }
+
+    return (
+      (deltaX * screenAxisX + deltaY * screenAxisY) /
+      (pixelsPerWorldUnit * pixelsPerWorldUnit)
+    );
+  }
+
+  private getModalTransformGuide(
+    clientX: number,
+    clientY: number,
+  ): ModalTransformStatus['guide'] {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return {
+      originX: this.modalPivotScreen.x,
+      originY: this.modalPivotScreen.y,
+      pointerX: clientX - rect.left,
+      pointerY: clientY - rect.top,
+    };
+  }
+
   private applyModalMoveEditMesh(visual: ObjectVisual, deltaWorld: THREE.Vector3): void {
     if (!this.editDragStartMesh) return;
     const nextMesh = this.editDragStartMesh.clone();
@@ -3341,6 +3506,56 @@ export class ViewportEngine {
       _mat4C.multiplyMatrices(_mat4B, _mat4A);
       _mat4C.multiply(visual.group.matrixWorld);
       applyTransformToVertices(nextMesh, this.editDragStartVertexIds, _mat4C, [0, 0, 0]);
+      affectedVertexIds = this.editDragStartVertexIds;
+    }
+
+    this.commitEditedMeshToVisual(visual, nextMesh, affectedVertexIds);
+  }
+
+  private applyModalRotationScaleEditMesh(
+    visual: ObjectVisual,
+    rotation: THREE.Quaternion,
+    scale: THREE.Vector3,
+  ): void {
+    if (!this.editDragStartMesh) return;
+    const nextMesh = this.editDragStartMesh.clone();
+    visual.group.updateMatrixWorld(true);
+    _mat4B.copy(visual.group.matrixWorld).invert();
+
+    let affectedVertexIds: Set<string>;
+    if (this.proportionalSettings.enabled) {
+      affectedVertexIds = applyProportionalWorldAnchorTransform(
+        nextMesh,
+        this.editDragStartMesh,
+        this.proportionalDragWeights,
+        {
+          startAnchorWorld: this.editDragStartAnchorPos,
+          deltaPosWorld: _zeroVec,
+          deltaQuatWorld: rotation,
+          deltaScaleWorld: scale,
+          objectMatrixWorld: visual.group.matrixWorld,
+          objectMatrixWorldInv: _mat4B,
+        },
+      );
+    } else {
+      const worldDelta = new THREE.Matrix4()
+        .compose(this.editDragStartAnchorPos, rotation, scale)
+        .multiply(
+          new THREE.Matrix4().makeTranslation(
+            -this.editDragStartAnchorPos.x,
+            -this.editDragStartAnchorPos.y,
+            -this.editDragStartAnchorPos.z,
+          ),
+        );
+      const localDelta = _mat4C
+        .multiplyMatrices(_mat4B, worldDelta)
+        .multiply(visual.group.matrixWorld);
+      applyTransformToVertices(
+        nextMesh,
+        this.editDragStartVertexIds,
+        localDelta,
+        [0, 0, 0],
+      );
       affectedVertexIds = this.editDragStartVertexIds;
     }
 
@@ -3412,7 +3627,11 @@ export class ViewportEngine {
         .set(centroidLocal[0], centroidLocal[1], centroidLocal[2])
         .applyMatrix4(visual.group.matrixWorld);
 
-      if (this.modalTransformMode === 'move') {
+      if (
+        this.modalTransformMode === 'move' ||
+        this.modalTransformMode === 'rotate' ||
+        this.modalTransformMode === 'scale'
+      ) {
         this.proportionalDragField = null;
         this.proportionalDragWeights.clear();
         this.proportionalDragRadiusUsed = -1;
@@ -3457,6 +3676,23 @@ export class ViewportEngine {
       }
     }
 
+    if (
+      this.modalTransformMode === 'move' ||
+      this.modalTransformMode === 'rotate' ||
+      this.modalTransformMode === 'scale'
+    ) {
+      this.activeCamera.updateMatrixWorld(true);
+      this.modalPivotScreen.set(
+        this.projectWorldPointToCanvasPx(this.editDragStartAnchorPos).x,
+        this.projectWorldPointToCanvasPx(this.editDragStartAnchorPos).y,
+      );
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      const startVectorX = startX - rect.left - this.modalPivotScreen.x;
+      const startVectorY = startY - rect.top - this.modalPivotScreen.y;
+      this.modalStartRadius = Math.hypot(startVectorX, startVectorY);
+      this.modalStartAngle = Math.atan2(startVectorY, startVectorX);
+    }
+
     if (this.modalTransformMode === 'move') {
       const camDir = new THREE.Vector3();
       this.activeCamera.getWorldDirection(camDir).normalize();
@@ -3499,15 +3735,30 @@ export class ViewportEngine {
         ? 'Deslizar vértice'
         : this.modalTransformMode === 'edge_slide'
           ? 'Deslizar arista'
-          : 'Mover (G)';
+          : this.modalTransformMode === 'rotate'
+            ? 'Rotar (R)'
+            : this.modalTransformMode === 'scale'
+              ? 'Escalar (S)'
+              : 'Mover (G)';
     const pct = Math.round(this.modalSlideStartFactor * 100);
     this.callbacks.onModalTransformStatusChange?.({
       active: true,
       mode: this.modalTransformMode,
       label: modeLabel,
       deltaText:
-        this.modalTransformMode === 'move' ? '0.00, 0.00, 0.00' : `${pct >= 0 ? '+' : ''}${pct}%`,
+        this.modalTransformMode === 'move'
+          ? '0.00, 0.00, 0.00'
+          : this.modalTransformMode === 'rotate'
+            ? '0.0°'
+            : this.modalTransformMode === 'scale'
+              ? '1.00×'
+              : `${pct >= 0 ? '+' : ''}${pct}%`,
       clamped: false,
+      ...(this.modalTransformMode === 'move' ||
+      this.modalTransformMode === 'rotate' ||
+      this.modalTransformMode === 'scale'
+        ? { guide: this.getModalTransformGuide(startX, startY) }
+        : {}),
     });
     this.requestRender();
   }
@@ -3836,6 +4087,133 @@ export class ViewportEngine {
             ? 'Mover (Libre)'
             : `Mover (${this.axisConstraint.toUpperCase()})`,
         deltaText: `${_modalDelta.x >= 0 ? '+' : ''}${_modalDelta.x.toFixed(2)}, ${_modalDelta.y >= 0 ? '+' : ''}${_modalDelta.y.toFixed(2)}, ${_modalDelta.z >= 0 ? '+' : ''}${_modalDelta.z.toFixed(2)}`,
+        guide: this.getModalTransformGuide(clientX, clientY),
+      });
+      this.requestRender();
+      return;
+    }
+
+    if (
+      this.modalTransformMode === 'rotate' ||
+      this.modalTransformMode === 'scale'
+    ) {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      const pointerX = clientX - rect.left;
+      const pointerY = clientY - rect.top;
+      const vectorX = pointerX - this.modalPivotScreen.x;
+      const vectorY = pointerY - this.modalPivotScreen.y;
+      const radius = Math.hypot(vectorX, vectorY);
+      let rotationAngle = 0;
+      let scaleFactor = 1;
+
+      if (this.modalTransformMode === 'rotate') {
+        if (this.modalStartRadius >= 6 && radius >= 6) {
+          const currentAngle = Math.atan2(vectorY, vectorX);
+          rotationAngle = Math.atan2(
+            Math.sin(currentAngle - this.modalStartAngle),
+            Math.cos(currentAngle - this.modalStartAngle),
+          );
+        } else {
+          rotationAngle = (clientX - this.modalStartX) * 0.01;
+        }
+      } else if (this.modalStartRadius >= 6) {
+        scaleFactor = Math.max(0.001, radius / this.modalStartRadius);
+      } else {
+        scaleFactor = THREE.MathUtils.clamp(
+          Math.exp((this.modalStartY - clientY) * 0.01),
+          0.001,
+          1000,
+        );
+      }
+
+      const movedDistance = Math.hypot(
+        clientX - this.modalStartX,
+        clientY - this.modalStartY,
+      );
+      this.modalMoved = this.modalMoved || movedDistance > 0.5;
+
+      if (this.modalTransformMode === 'rotate') {
+        const rotationAxis = new THREE.Vector3();
+        if (this.axisConstraint === 'free') {
+          this.activeCamera.getWorldDirection(rotationAxis).normalize();
+        } else {
+          rotationAxis.set(
+            this.axisConstraint === 'x' ? 1 : 0,
+            this.axisConstraint === 'y' ? 1 : 0,
+            this.axisConstraint === 'z' ? 1 : 0,
+          );
+        }
+        const deltaRotation = new THREE.Quaternion().setFromAxisAngle(
+          rotationAxis,
+          rotationAngle,
+        );
+        if (this.workMode === 'object' && this.objectDragStartTransform) {
+          const start = this.objectDragStartTransform;
+          const group = visual.group;
+          group.position.set(...start.position);
+          group.rotation.set(...start.rotation);
+          group.scale.set(...start.scale);
+          const rotation = new THREE.Quaternion()
+            .setFromEuler(group.rotation)
+            .premultiply(deltaRotation);
+          group.quaternion.copy(rotation);
+          this.syncLiveObjectTransformAndMirrors(this.selectedObjectId, {
+            position: [group.position.x, group.position.y, group.position.z],
+            rotation: [group.rotation.x, group.rotation.y, group.rotation.z],
+            scale: [group.scale.x, group.scale.y, group.scale.z],
+          });
+        } else {
+          this.applyModalRotationScaleEditMesh(
+            visual,
+            deltaRotation,
+            _oneVec,
+          );
+        }
+      } else {
+        const scale = new THREE.Vector3(
+          this.axisConstraint === 'free' || this.axisConstraint === 'x'
+            ? scaleFactor
+            : 1,
+          this.axisConstraint === 'free' || this.axisConstraint === 'y'
+            ? scaleFactor
+            : 1,
+          this.axisConstraint === 'free' || this.axisConstraint === 'z'
+            ? scaleFactor
+            : 1,
+        );
+        if (this.workMode === 'object' && this.objectDragStartTransform) {
+          const start = this.objectDragStartTransform;
+          const group = visual.group;
+          group.position.set(...start.position);
+          group.rotation.set(...start.rotation);
+          group.scale.set(
+            start.scale[0] * scale.x,
+            start.scale[1] * scale.y,
+            start.scale[2] * scale.z,
+          );
+          this.syncLiveObjectTransformAndMirrors(this.selectedObjectId, {
+            position: [group.position.x, group.position.y, group.position.z],
+            rotation: [group.rotation.x, group.rotation.y, group.rotation.z],
+            scale: [group.scale.x, group.scale.y, group.scale.z],
+          });
+        } else {
+          this.applyModalRotationScaleEditMesh(visual, _identityQuat, scale);
+        }
+      }
+
+      const label =
+        this.modalTransformMode === 'rotate'
+          ? `Rotar (${this.axisConstraint === 'free' ? 'Libre' : this.axisConstraint.toUpperCase()})`
+          : `Escalar (${this.axisConstraint === 'free' ? 'Libre' : this.axisConstraint.toUpperCase()})`;
+      this.callbacks.onModalTransformStatusChange?.({
+        active: true,
+        mode: this.modalTransformMode,
+        label,
+        deltaText:
+          this.modalTransformMode === 'rotate'
+            ? `${THREE.MathUtils.radToDeg(rotationAngle).toFixed(1)}°`
+            : `${scaleFactor.toFixed(2)}×`,
+        guide: this.getModalTransformGuide(clientX, clientY),
       });
       this.requestRender();
       return;
@@ -6727,9 +7105,9 @@ export class ViewportEngine {
     this.requestRender();
   }
 
-  public setCameraPreset(preset: CameraPreset): void {
+  public setCameraPreset(preset: CameraPreset, focusTarget = false): void {
     const target = this.orbitControls.target.clone();
-    if (preset === 'focus') {
+    if (preset === 'focus' || focusTarget) {
       if (this.selectedObjectId) {
         const visual = this.visuals.get(this.selectedObjectId);
         if (visual) {
@@ -6763,6 +7141,19 @@ export class ViewportEngine {
       this.lastAnimTime = performance.now();
       this.requestRender();
     }
+  }
+
+  public hitTestEditComponentAt(clientX: number, clientY: number): string | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (
+      clientX < rect.left ||
+      clientX > rect.right ||
+      clientY < rect.top ||
+      clientY > rect.bottom
+    ) {
+      return null;
+    }
+    return this.hitTestEditComponent(clientX, clientY, 'mouse');
   }
 
   private handleResize(): void {
@@ -6983,6 +7374,11 @@ export class ViewportEngine {
     this.resizeObserver.disconnect();
 
     const dom = this.renderer.domElement;
+    dom.removeEventListener(
+      'pointerdown',
+      this.configureMiddleMouseAction,
+      true,
+    );
     this.gestureManager.dispose();
     dom.removeEventListener('webglcontextlost', this.onContextLost);
     dom.removeEventListener('wheel', this.onViewportWheel);

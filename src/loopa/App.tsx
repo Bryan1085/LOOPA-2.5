@@ -15,6 +15,7 @@ import {
   ReturnToGalleryModal,
 } from './components/GalleryModals';
 import { FloatingRadialPair } from './components/FloatingRadialPair';
+import { handleIntegerFieldWheel } from './components/integerFieldWheel';
 import { LeftToolSidebar } from './components/LeftToolSidebar';
 import { LinerPanel } from './components/LinerPanel';
 import { MaterialWorkspace } from './components/MaterialWorkspace';
@@ -316,6 +317,11 @@ export default function App() {
   const pngInputRef = useRef<HTMLInputElement | null>(null);
   const nativeProjectInputRef = useRef<HTMLInputElement | null>(null);
   const lastGKeyTimeRef = useRef<number>(0);
+  const numericTransformRef = useRef<{
+    mode: 'move' | 'rotate' | 'scale';
+    axis: 'x' | 'y' | 'z' | null;
+    value: string;
+  } | null>(null);
 
   // Only the 3D viewport of Modeler/Sculpt/Materials can produce a thumbnail.
   // In other views it is hidden and would render a blank image, so keep the
@@ -374,6 +380,15 @@ export default function App() {
 
   useEffect(() => {
     document.title = getAppDocumentTitle();
+  }, []);
+
+  useEffect(() => {
+    document.addEventListener('wheel', handleIntegerFieldWheel, {
+      capture: true,
+      passive: false,
+    });
+    return () =>
+      document.removeEventListener('wheel', handleIntegerFieldWheel, true);
   }, []);
 
   // Prompt confirmation before closing browser tab if there are unsaved changes in active modeler session
@@ -1981,6 +1996,41 @@ export default function App() {
 
   // Keyboard shortcuts for iPad Magic Keyboard / Desktop testing
   useEffect(() => {
+    const onLoopCutShortcut = (e: KeyboardEvent) => {
+      const ctrlHeld = e.ctrlKey || e.metaKey || store.screenModifiers.ctrl;
+      const shiftHeld = e.shiftKey || store.screenModifiers.shift;
+      const altHeld = e.altKey || store.screenModifiers.alt;
+      if (
+        activeView !== 'layout' ||
+        !ctrlHeld ||
+        shiftHeld ||
+        altHeld ||
+        e.key.toLowerCase() !== 'r'
+      ) {
+        return;
+      }
+
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.repeat) return;
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.isContentEditable ||
+          target.closest('input, textarea, select, [contenteditable="true"]'))
+      ) {
+        return;
+      }
+
+      numericTransformRef.current = null;
+      if (store.workMode === 'edit' && !store.operatorSession) {
+        store.startEditOperator('loop_cut');
+      } else {
+        store.showToast('Ctrl+R para Loop Cut solo en Modo Edición');
+      }
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (activeView === 'gallery') return;
       const target = e.target as HTMLElement | null;
@@ -1995,6 +2045,172 @@ export default function App() {
       const shiftHeld = e.shiftKey || store.screenModifiers.shift;
       const ctrlHeld = e.ctrlKey || e.metaKey || store.screenModifiers.ctrl;
       const altHeld = e.altKey || store.screenModifiers.alt;
+
+      if (
+        ctrlHeld &&
+        !altHeld &&
+        !shiftHeld &&
+        e.key.toLowerCase() === 'i' &&
+        activeView === 'layout'
+      ) {
+        e.preventDefault();
+        store.invertSelection();
+        return;
+      }
+
+      if (ctrlHeld && !altHeld && !shiftHeld && activeView === 'layout') {
+        const key = e.key.toLowerCase();
+        if (key === 'b') {
+          e.preventDefault();
+          numericTransformRef.current = null;
+          if (store.workMode === 'edit' && !store.operatorSession) {
+            store.startEditOperator('bevel');
+          } else {
+            store.showToast('Ctrl+B para biselar solo en Modo Edición');
+          }
+          return;
+        }
+        if (key === 'j') {
+          e.preventDefault();
+          numericTransformRef.current = null;
+          if (store.workMode === 'object') {
+            store.joinSelectedObjects();
+          } else {
+            store.showToast('Ctrl+J para unir objetos solo en Modo Objeto');
+          }
+          return;
+        }
+      }
+
+      const numericTransform = numericTransformRef.current;
+      if (numericTransform && !['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          numericTransformRef.current = null;
+          viewportRef.current?.cancelKeyboardTransform();
+          store.cancelModalTransform();
+          return;
+        }
+        if (
+          !ctrlHeld &&
+          !altHeld &&
+          !shiftHeld &&
+          /^[xyz]$/i.test(e.key) &&
+          !numericTransform.axis
+        ) {
+          e.preventDefault();
+          numericTransform.axis = e.key.toLowerCase() as 'x' | 'y' | 'z';
+          store.setAxisConstraint(numericTransform.axis);
+          store.showToast(
+            `${numericTransform.mode === 'move' ? 'Mover' : numericTransform.mode === 'rotate' ? 'Rotar' : 'Escalar'} ${numericTransform.axis.toUpperCase()}: escribe la cantidad y pulsa Enter`,
+          );
+          return;
+        }
+        if (
+          !ctrlHeld &&
+          !altHeld &&
+          !shiftHeld &&
+          (/^[0-9]$/.test(e.key) ||
+            (e.key === '.' && !numericTransform.value.includes('.')) ||
+            (e.key === '-' && numericTransform.value.length === 0))
+        ) {
+          e.preventDefault();
+          numericTransform.value += e.key;
+          return;
+        }
+        if (e.key === 'Backspace' && numericTransform.value.length > 0) {
+          e.preventDefault();
+          numericTransform.value = numericTransform.value.slice(0, -1);
+          return;
+        }
+        if (e.key === 'Enter' && numericTransform.axis && numericTransform.value) {
+          const amount = Number(numericTransform.value);
+          e.preventDefault();
+          numericTransformRef.current = null;
+          viewportRef.current?.cancelKeyboardTransform();
+          store.cancelModalTransform();
+          if (Number.isFinite(amount)) {
+            store.applyKeyboardTransform(
+              numericTransform.mode,
+              numericTransform.axis,
+              amount,
+            );
+          } else {
+            store.showToast('La cantidad introducida no es válida');
+          }
+          return;
+        }
+        if (e.key.toLowerCase() === 'g' && numericTransform.mode === 'move') {
+          numericTransformRef.current = null;
+        } else if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) {
+          return;
+        } else if (!/^[xyz]$/i.test(e.key)) {
+          numericTransformRef.current = null;
+        }
+      }
+
+      if (
+        ctrlHeld &&
+        !shiftHeld &&
+        !altHeld &&
+        e.key.toLowerCase() === 'a' &&
+        (activeView === 'layout' || activeView === 'materials')
+      ) {
+        e.preventDefault();
+        store.applyObjectTransform();
+        return;
+      }
+
+      if (
+        shiftHeld &&
+        !ctrlHeld &&
+        !altHeld &&
+        e.key.toLowerCase() === 'a'
+      ) {
+        if (activeView === 'layout') {
+          e.preventDefault();
+          viewportRef.current?.openAddPrimitiveMenu();
+          return;
+        }
+        if (activeView === 'materials') {
+          e.preventDefault();
+          store.createMaterial();
+          return;
+        }
+        if (activeView === 'nodes') {
+          e.preventDefault();
+          nodeWorkspaceRef.current?.openAddNodePopup();
+          return;
+        }
+      }
+
+      if (
+        !shiftHeld &&
+        !altHeld &&
+        (activeView === 'layout' ||
+          activeView === 'materials' ||
+          activeView === 'nodes')
+      ) {
+        const cameraPreset =
+          e.key === '1'
+            ? ctrlHeld
+              ? 'left'
+              : 'right'
+            : e.key === '3'
+              ? ctrlHeld
+                ? 'front'
+                : 'back'
+              : e.key === '7'
+                ? ctrlHeld
+                  ? 'bottom'
+                  : 'top'
+                : null;
+        if (cameraPreset) {
+          e.preventDefault();
+          viewportRef.current?.setCameraPreset(cameraPreset, true);
+          return;
+        }
+      }
 
       if (ctrlHeld && e.key.toLowerCase() === 's') {
         e.preventDefault();
@@ -2023,8 +2239,18 @@ export default function App() {
         store.cancelEditOperator();
         return;
       }
+      if (
+        e.key === 'Enter' &&
+        store.modalTransform?.source === 'keyboard'
+      ) {
+        e.preventDefault();
+        numericTransformRef.current = null;
+        viewportRef.current?.confirmKeyboardTransform();
+        return;
+      }
       if (e.key === 'Escape' && store.modalTransform) {
         e.preventDefault();
+        viewportRef.current?.cancelKeyboardTransform();
         store.cancelModalTransform();
         return;
       }
@@ -2046,6 +2272,11 @@ export default function App() {
         case 'g':
           if (store.workMode === 'sculpt') break;
           if (!ctrlHeld && !altHeld && !e.repeat) {
+            numericTransformRef.current = {
+              mode: 'move',
+              axis: null,
+              value: '',
+            };
             const now = performance.now();
             const isSecondG =
               store.modalTransform?.mode === 'move' ||
@@ -2057,19 +2288,42 @@ export default function App() {
               (store.editSelectionMode === 'vertex' ||
                 store.editSelectionMode === 'edge')
             ) {
+              if (store.modalTransform?.source === 'keyboard') {
+                viewportRef.current?.cancelKeyboardTransform();
+                store.cancelModalTransform();
+              }
               store.triggerGHoldSlide();
             } else {
-              store.triggerGQuickTapMove();
+              store.triggerKeyboardTransform('move');
+              viewportRef.current?.startKeyboardTransform('move');
             }
           }
           break;
         case 'r':
           if (store.workMode === 'sculpt') break;
-          if (!ctrlHeld && !altHeld) store.setActiveTool('rotate');
+          if (!ctrlHeld && !altHeld && !shiftHeld) {
+            numericTransformRef.current = {
+              mode: 'rotate',
+              axis: null,
+              value: '',
+            };
+            e.preventDefault();
+            store.triggerKeyboardTransform('rotate');
+            viewportRef.current?.startKeyboardTransform('rotate');
+          }
           break;
         case 's':
           if (store.workMode === 'sculpt') break;
-          if (!ctrlHeld && !altHeld) store.setActiveTool('scale');
+          if (!ctrlHeld && !altHeld && !shiftHeld) {
+            numericTransformRef.current = {
+              mode: 'scale',
+              axis: null,
+              value: '',
+            };
+            e.preventDefault();
+            store.triggerKeyboardTransform('scale');
+            viewportRef.current?.startKeyboardTransform('scale');
+          }
           break;
         case 'q':
           if (store.workMode === 'sculpt') break;
@@ -2086,12 +2340,12 @@ export default function App() {
           }
           break;
         case 'b':
-          if (!ctrlHeld && !altHeld && store.workMode === 'edit' && !store.operatorSession) {
+          if (!ctrlHeld && !altHeld && !shiftHeld && store.workMode === 'edit' && !store.operatorSession) {
             store.startEditOperator('bevel');
           }
           break;
         case 'k':
-          if (!ctrlHeld && !altHeld && store.workMode === 'edit' && !store.operatorSession) {
+          if (!ctrlHeld && !altHeld && !shiftHeld && store.workMode === 'edit' && !store.operatorSession) {
             store.startEditOperator('loop_cut');
           }
           break;
@@ -2167,37 +2421,113 @@ export default function App() {
           }
           break;
         case 'x':
-          if (store.workMode === 'sculpt') break;
-          if (!ctrlHeld && !altHeld) {
-            store.setAxisConstraint(store.axisConstraint === 'x' ? 'free' : 'x');
+          if (!ctrlHeld && !altHeld && !shiftHeld) {
+            e.preventDefault();
+            if (store.operatorSession?.config.type === 'extrude') {
+              const params = store.operatorSession.config.params;
+              store.updateOperatorConfig({
+                type: 'extrude',
+                params: { ...params, axis: params.axis === 'x' ? 'normal' : 'x' },
+              });
+            } else if (store.modalTransform || store.operatorSession) {
+              store.setAxisConstraint(
+                store.axisConstraint === 'x' ? 'free' : 'x',
+              );
+            } else if (store.workMode === 'edit') {
+              store.deleteSelectedEditComponents();
+            } else {
+              store.deleteSelectedObjects();
+            }
           }
           break;
         case 'y':
           if (store.workMode === 'sculpt') break;
           if (!ctrlHeld && !altHeld) {
-            store.setAxisConstraint(store.axisConstraint === 'y' ? 'free' : 'y');
+            if (store.operatorSession?.config.type === 'extrude') {
+              const params = store.operatorSession.config.params;
+              store.updateOperatorConfig({
+                type: 'extrude',
+                params: { ...params, axis: params.axis === 'y' ? 'normal' : 'y' },
+              });
+            } else {
+              store.setAxisConstraint(store.axisConstraint === 'y' ? 'free' : 'y');
+            }
           }
           break;
         case 'z':
           if (store.workMode === 'sculpt') break;
           if (!ctrlHeld && !altHeld) {
-            store.setAxisConstraint(store.axisConstraint === 'z' ? 'free' : 'z');
+            if (store.operatorSession?.config.type === 'extrude') {
+              const params = store.operatorSession.config.params;
+              store.updateOperatorConfig({
+                type: 'extrude',
+                params: { ...params, axis: params.axis === 'z' ? 'normal' : 'z' },
+              });
+            } else {
+              store.setAxisConstraint(store.axisConstraint === 'z' ? 'free' : 'z');
+            }
+          }
+          break;
+        case 'd':
+          if (
+            shiftHeld &&
+            !ctrlHeld &&
+            !altHeld &&
+            !store.operatorSession
+          ) {
+            e.preventDefault();
+            if (store.workMode === 'edit') {
+              store.duplicateSelectedEditComponents();
+            } else {
+              store.duplicateSelectedObject();
+            }
+          }
+          break;
+        case 'l':
+          if (
+            store.workMode === 'edit' &&
+            !store.operatorSession &&
+            !ctrlHeld &&
+            !altHeld &&
+            !shiftHeld
+          ) {
+            e.preventDefault();
+            store.selectConnectedEditComponents(
+              viewportRef.current?.getHoveredComponentId() ?? undefined,
+            );
           }
           break;
         case 'a':
-          if (!ctrlHeld && store.workMode === 'edit' && !store.operatorSession) {
-            if (altHeld) store.deselectAllEditComponents();
-            else store.selectAllEditComponents();
+          if (ctrlHeld || store.operatorSession) break;
+          if (altHeld) {
+            if (store.workMode === 'edit') {
+              store.deselectAllEditComponents();
+            } else if (store.workMode === 'object') {
+              store.deselectAllSceneObjects();
+            }
+          } else if (!shiftHeld) {
+            e.preventDefault();
+            if (store.workMode === 'edit') {
+              store.selectAllEditComponents();
+            } else if (store.workMode === 'object') {
+              store.selectAllSceneObjects();
+            }
           }
           break;
         case 'h':
         case 'KeyH':
-          if (store.workMode === 'edit' && !store.operatorSession && !ctrlHeld) {
+          if (!ctrlHeld && !store.operatorSession && activeView === 'layout') {
             e.preventDefault();
-            if (altHeld) {
-              store.unhideAllEditComponents();
+            if (store.workMode === 'edit') {
+              if (altHeld) store.unhideAllEditComponents();
+              else if (shiftHeld) store.hideUnselectedEditComponents();
+              else store.hideSelectedEditComponents();
+            } else if (store.workMode === 'object') {
+              if (altHeld) store.unhideAllObjects();
+              else if (shiftHeld) store.hideUnselectedObjects();
+              else store.hideSelectedObjects();
             } else {
-              store.hideSelectedEditComponents();
+              store.showToast('Ocultar objetos no está disponible en Modo Esculpir');
             }
           }
           break;
@@ -2215,8 +2545,12 @@ export default function App() {
       }
     };
 
+    window.addEventListener('keydown', onLoopCutShortcut, true);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onLoopCutShortcut, true);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [activeView, store]);
 
   const canEditSelected = isManuallyEditableMeshObject(
@@ -3092,8 +3426,14 @@ export default function App() {
               }
               onToggleCameraRotationLock={store.toggleCameraRotationLock}
               onChangeModalClamp={store.setModalTransformClamp}
-              onCancelModalTransform={store.cancelModalTransform}
-              onCompleteModalTransform={store.completeModalTransform}
+              onCancelModalTransform={() => {
+                numericTransformRef.current = null;
+                store.cancelModalTransform();
+              }}
+              onCompleteModalTransform={(committed) => {
+                numericTransformRef.current = null;
+                store.completeModalTransform(committed);
+              }}
               highlightedNgonObjectId={
                 activeNgonSubdivAlert && !activeNgonSubdivAlert.dismissed
                   ? activeNgonSubdivAlert.objectId
@@ -3245,8 +3585,14 @@ export default function App() {
           paused={!isViewportVisible || Boolean(timelapseTarget)}
           onToggleCameraRotationLock={store.toggleCameraRotationLock}
           onChangeModalClamp={store.setModalTransformClamp}
-          onCancelModalTransform={store.cancelModalTransform}
-          onCompleteModalTransform={store.completeModalTransform}
+          onCancelModalTransform={() => {
+            numericTransformRef.current = null;
+            store.cancelModalTransform();
+          }}
+          onCompleteModalTransform={(committed) => {
+            numericTransformRef.current = null;
+            store.completeModalTransform(committed);
+          }}
           onCameraMovementCommit={store.recordCameraMovement}
           highlightedNgonObjectId={
             activeNgonSubdivAlert && !activeNgonSubdivAlert.dismissed

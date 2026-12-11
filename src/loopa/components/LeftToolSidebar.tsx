@@ -105,7 +105,13 @@ interface LeftToolSidebarProps {
   moveSubMode: MoveSubMode;
   axisConstraint: AxisConstraint;
   activeOperatorType: EditOperatorType | null;
-  modalTransformMode?: 'move' | 'vertex_slide' | 'edge_slide' | null;
+  modalTransformMode?:
+    | 'move'
+    | 'rotate'
+    | 'scale'
+    | 'vertex_slide'
+    | 'edge_slide'
+    | null;
   canEditSelected: boolean;
   hasSelectedObject: boolean;
   hasSelectedComponents: boolean;
@@ -870,7 +876,12 @@ export const LeftToolSidebar: React.FC<LeftToolSidebarProps> = ({
             aria-label="Mover G / Deslizar (Toque rápido o mantener 0.4s)"
             title="Toque rápido: Mover modal (G) · Mantener 0.4s: Vertex/Edge Slide"
             {...compactTipProps('Mover G / Slide')}
-            className={buttonClass(modalTransformMode !== null, !hasSelectedObject)}
+            className={buttonClass(
+              modalTransformMode === 'move' ||
+                modalTransformMode === 'vertex_slide' ||
+                modalTransformMode === 'edge_slide',
+              !hasSelectedObject,
+            )}
           >
             <span className="w-4 h-4 rounded bg-[#14161b]/50 border border-current/30 text-[10px] font-bold flex items-center justify-center shrink-0">
               G

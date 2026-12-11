@@ -52,6 +52,7 @@ import {
   EditOperatorType,
   ModalTransformState,
 } from '../state/useModelerStore';
+import { ExtrudeAxis } from '../core/mesh/advancedOperations';
 import { AxisGizmoHandle, AxisGizmoWidget } from './AxisGizmoWidget';
 import { CtrlAltOperationsMenu } from './CtrlAltOperationsMenu';
 import { CtrlShiftPrimitivesMenu } from './CtrlShiftPrimitivesMenu';
@@ -69,7 +70,12 @@ import { MaterialPreviewControls } from './MaterialPreviewControls';
 
 export interface Viewport3DHandle {
   focusSelected: () => void;
-  setCameraPreset: (preset: CameraPreset) => void;
+  setCameraPreset: (preset: CameraPreset, focusTarget?: boolean) => void;
+  openAddPrimitiveMenu: () => void;
+  startKeyboardTransform: (mode: 'move' | 'rotate' | 'scale') => boolean;
+  confirmKeyboardTransform: () => void;
+  cancelKeyboardTransform: () => void;
+  getHoveredComponentId: () => string | null;
   confirmMoveSlide: () => boolean;
   captureThumbnail: () => string | null;
   resetCamera: () => void;
@@ -338,6 +344,11 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
     const viewportContainerRef = useRef<HTMLDivElement | null>(null);
     const mountRef = useRef<HTMLDivElement | null>(null);
     const engineRef = useRef<ViewportEngine | null>(null);
+    const lastPointerPositionRef = useRef<{ x: number; y: number } | null>(null);
+    const keyboardTransformActiveRef = useRef(false);
+    const extrudePointerRef = useRef<{ x: number; y: number } | null>(null);
+    const operatorSessionRef = useRef(operatorSession);
+    const suppressNextContextMenuRef = useRef(false);
     const gizmoRef = useRef<AxisGizmoHandle | null>(null);
     const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
     const [boxOverlay, setBoxOverlay] = useState<BoxSelectOverlayState | null>(
@@ -353,6 +364,13 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
     const [modalStatus, setModalStatus] = useState<ModalTransformStatus | null>(
       null,
     );
+    const [extrudeGuide, setExtrudeGuide] = useState<{
+      originX: number;
+      originY: number;
+      pointerX: number;
+      pointerY: number;
+      axis: ExtrudeAxis;
+    } | null>(null);
     const [activeComboMenu, setActiveComboMenu] = useState<
       'primitives' | 'operations' | null
     >(null);
@@ -583,7 +601,9 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       };
     }, []);
 
-    const cameraPresetFnRef = useRef<(preset: CameraPreset) => void>(() => {});
+    const cameraPresetFnRef = useRef<
+      (preset: CameraPreset, focusTarget?: boolean) => void
+    >(() => {});
 
     useImperativeHandle(
       ref,
@@ -591,8 +611,56 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         focusSelected() {
           engineRef.current?.setCameraPreset('focus');
         },
-        setCameraPreset(preset: CameraPreset) {
-          cameraPresetFnRef.current(preset);
+        setCameraPreset(preset: CameraPreset, focusTarget = false) {
+          cameraPresetFnRef.current(preset, focusTarget);
+        },
+        openAddPrimitiveMenu() {
+          setShowPrimitiveMenu(true);
+        },
+        startKeyboardTransform(mode) {
+          const bounds = viewportContainerRef.current?.getBoundingClientRect();
+          if (!bounds) return false;
+          const pointer = lastPointerPositionRef.current;
+          const pointerIsInside =
+            pointer &&
+            pointer.x >= bounds.left &&
+            pointer.x <= bounds.right &&
+            pointer.y >= bounds.top &&
+            pointer.y <= bounds.bottom;
+          const started =
+            engineRef.current?.beginKeyboardTransform(
+              mode,
+              pointerIsInside ? pointer.x : bounds.left + bounds.width / 2,
+              pointerIsInside ? pointer.y : bounds.top + bounds.height / 2,
+            ) ?? false;
+          keyboardTransformActiveRef.current = started;
+          return started;
+        },
+        confirmKeyboardTransform() {
+          keyboardTransformActiveRef.current = false;
+          engineRef.current?.confirmKeyboardTransform();
+        },
+        cancelKeyboardTransform() {
+          keyboardTransformActiveRef.current = false;
+          engineRef.current?.cancelKeyboardTransform();
+        },
+        getHoveredComponentId() {
+          const position = lastPointerPositionRef.current;
+          if (!position) return null;
+          const bounds = viewportContainerRef.current?.getBoundingClientRect();
+          if (
+            !bounds ||
+            position.x < bounds.left ||
+            position.x > bounds.right ||
+            position.y < bounds.top ||
+            position.y > bounds.bottom
+          ) {
+            return null;
+          }
+          return (
+            engineRef.current?.hitTestEditComponentAt(position.x, position.y) ??
+            null
+          );
         },
         confirmMoveSlide() {
           return engineRef.current?.confirmModalSlidePreview() ?? false;
@@ -617,8 +685,27 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       engineRef.current?.setPaused(paused);
     }, [paused]);
 
+    useEffect(() => {
+      if (modalTransform?.source !== 'keyboard') {
+        keyboardTransformActiveRef.current = false;
+        return;
+      }
+      const onPointerMove = (event: PointerEvent) => {
+        lastPointerPositionRef.current = {
+          x: event.clientX,
+          y: event.clientY,
+        };
+        engineRef.current?.updateKeyboardTransform(
+          event.clientX,
+          event.clientY,
+        );
+      };
+      window.addEventListener('pointermove', onPointerMove);
+      return () => window.removeEventListener('pointermove', onPointerMove);
+    }, [modalTransform?.source]);
+
   const handleSelectCameraPreset = useCallback(
-    (preset: CameraPreset) => {
+    (preset: CameraPreset, focusTarget = false) => {
       if (
         preset === 'front' ||
         preset === 'back' ||
@@ -637,14 +724,17 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
           onToggleProjection('perspective');
         }
       }
-      engineRef.current?.setCameraPreset(preset);
+      engineRef.current?.setCameraPreset(preset, focusTarget);
     },
     [onToggleProjection, projection],
   );
   cameraPresetFnRef.current = handleSelectCameraPreset;
 
   const handleOpenContextMenu = useCallback(
-    (info: ViewportContextInfo) => {
+    (
+      info: ViewportContextInfo,
+      variant: ContextMenuState['variant'] = 'default',
+    ) => {
       if (workMode === 'object') {
         if (info.hitObjectId && info.hitObjectId !== selectedObjectId) {
           onSelectObject(info.hitObjectId);
@@ -664,6 +754,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         clientY: info.clientY,
         hitObjectId: info.hitObjectId,
         hitComponentId: info.hitComponentId,
+        variant,
       });
     },
     [
@@ -730,7 +821,9 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
     onChangeProportionalRadius,
     onCompleteModalTransform,
     onCameraMovementCommit,
+    onUpdateOperatorConfig,
   });
+  operatorSessionRef.current = operatorSession;
   callbacksRef.current = {
     onSelectObject,
     onBoxSelectObjects,
@@ -758,7 +851,84 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
     onChangeProportionalRadius,
     onCompleteModalTransform,
     onCameraMovementCommit,
+    onUpdateOperatorConfig,
   };
+
+  useEffect(() => {
+    if (operatorSession?.config.type !== 'extrude') {
+      extrudePointerRef.current = null;
+      setExtrudeGuide(null);
+      return;
+    }
+
+    const mainBounds = viewportContainerRef.current?.getBoundingClientRect();
+    const canvasBounds = mountRef.current?.getBoundingClientRect();
+    if (!mainBounds || !canvasBounds) return;
+    const lastPointer = lastPointerPositionRef.current;
+    const pointerIsInside =
+      lastPointer &&
+      lastPointer.x >= mainBounds.left &&
+      lastPointer.x <= mainBounds.right &&
+      lastPointer.y >= mainBounds.top &&
+      lastPointer.y <= mainBounds.bottom;
+    const startX = pointerIsInside
+      ? lastPointer.x
+      : mainBounds.left + mainBounds.width / 2;
+    const startY = pointerIsInside
+      ? lastPointer.y
+      : mainBounds.top + mainBounds.height / 2;
+    extrudePointerRef.current = { x: startX, y: startY };
+    const pivot = engineRef.current?.getEditSelectionPivotScreen();
+    setExtrudeGuide({
+      originX: canvasBounds.left - mainBounds.left + (pivot?.x ?? canvasBounds.width / 2),
+      originY: canvasBounds.top - mainBounds.top + (pivot?.y ?? canvasBounds.height / 2),
+      pointerX: startX - mainBounds.left,
+      pointerY: startY - mainBounds.top,
+      axis: operatorSession.config.params.axis,
+    });
+
+    const onPointerMove = (event: PointerEvent) => {
+      const previous = extrudePointerRef.current;
+      const session = operatorSessionRef.current;
+      if (!previous || session?.config.type !== 'extrude') return;
+      const extrudeConfig = session.config;
+
+      const delta =
+        engineRef.current?.getExtrudePointerDistanceDelta(
+          previous.x,
+          previous.y,
+          event.clientX,
+          event.clientY,
+          extrudeConfig.params.axis,
+        ) ?? 0;
+      extrudePointerRef.current = { x: event.clientX, y: event.clientY };
+      const bounds = viewportContainerRef.current?.getBoundingClientRect();
+      if (bounds) {
+        setExtrudeGuide((guide) =>
+          guide
+            ? {
+                ...guide,
+                pointerX: event.clientX - bounds.left,
+                pointerY: event.clientY - bounds.top,
+                axis: extrudeConfig.params.axis,
+              }
+            : guide,
+        );
+      }
+
+      if (Math.abs(delta) < 1e-8) return;
+      callbacksRef.current.onUpdateOperatorConfig({
+        type: 'extrude',
+        params: {
+          ...extrudeConfig.params,
+          distance: extrudeConfig.params.distance + delta,
+        },
+      });
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    return () => window.removeEventListener('pointermove', onPointerMove);
+  }, [operatorSession?.config.type, operatorSession?.objectId]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -988,11 +1158,73 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       {/* Dedicated WebGL Mount Container */}
       <div
         ref={viewportContainerRef}
+        onPointerMove={(event) => {
+          lastPointerPositionRef.current = {
+            x: event.clientX,
+            y: event.clientY,
+          };
+        }}
+        onPointerLeave={() => {
+          lastPointerPositionRef.current = null;
+        }}
         onPointerDownCapture={(e) => {
+          if (
+            keyboardTransformActiveRef.current &&
+            mountRef.current?.contains(e.target as Node)
+          ) {
+            if (e.button === 0) {
+              e.preventDefault();
+              e.stopPropagation();
+              keyboardTransformActiveRef.current = false;
+              engineRef.current?.confirmKeyboardTransform();
+              return;
+            }
+            if (e.button === 2) {
+              e.preventDefault();
+              e.stopPropagation();
+              suppressNextContextMenuRef.current = true;
+              keyboardTransformActiveRef.current = false;
+              onCancelModalTransform?.();
+              return;
+            }
+          }
+          if (e.button === 2 && workMode === 'edit') {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
           if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) {
             physComboConsumedRef.current = true;
             physComboCandidateRef.current = null;
           }
+        }}
+        onContextMenu={(event) => {
+          if (suppressNextContextMenuRef.current) {
+            suppressNextContextMenuRef.current = false;
+            event.preventDefault();
+            return;
+          }
+          if (
+            workMode !== 'edit' ||
+            !mountRef.current?.contains(event.target as Node)
+          ) {
+            return;
+          }
+          event.preventDefault();
+          const hitComponentId =
+            engineRef.current?.hitTestEditComponentAt(
+              event.clientX,
+              event.clientY,
+            ) ?? null;
+          handleOpenContextMenu(
+            {
+              clientX: event.clientX,
+              clientY: event.clientY,
+              hitObjectId: selectedObjectId,
+              hitComponentId,
+            },
+            'loop-tools',
+          );
         }}
         style={{
           touchAction: 'none',
@@ -1010,6 +1242,69 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
           }}
           className="w-full h-full"
         />
+
+        {modalTransform &&
+          modalStatus?.guide &&
+          (modalTransform.mode === 'move' ||
+            modalTransform.mode === 'rotate' ||
+            modalTransform.mode === 'scale') && (
+            <svg
+              aria-hidden="true"
+              className="absolute inset-0 z-10 h-full w-full pointer-events-none"
+            >
+              <line
+                x1={modalStatus.guide.originX}
+                y1={modalStatus.guide.originY}
+                x2={modalStatus.guide.pointerX}
+                y2={modalStatus.guide.pointerY}
+                stroke={
+                  modalTransform.mode === 'move'
+                    ? '#5ecd6e'
+                    : modalTransform.mode === 'rotate'
+                      ? '#22d3ee'
+                      : '#a78bfa'
+                }
+                strokeWidth="1"
+                opacity="0.8"
+                vectorEffect="non-scaling-stroke"
+              />
+            </svg>
+          )}
+
+        {extrudeGuide && operatorSession?.config.type === 'extrude' && (
+          <svg
+            aria-label={`Guía de extrusión ${extrudeGuide.axis}`}
+            data-testid="extrude-move-guide"
+            className="absolute inset-0 z-10 h-full w-full pointer-events-none"
+          >
+            <line
+              x1={extrudeGuide.originX}
+              y1={extrudeGuide.originY}
+              x2={extrudeGuide.pointerX}
+              y2={extrudeGuide.pointerY}
+              stroke={
+                extrudeGuide.axis === 'x'
+                  ? '#ef4444'
+                  : extrudeGuide.axis === 'y'
+                    ? '#22c55e'
+                    : extrudeGuide.axis === 'z'
+                      ? '#3b82f6'
+                      : '#5ecd6e'
+              }
+              strokeWidth="1.5"
+              opacity="0.9"
+              vectorEffect="non-scaling-stroke"
+            />
+            <circle
+              cx={extrudeGuide.originX}
+              cy={extrudeGuide.originY}
+              r="4"
+              fill="#5ecd6e"
+              stroke="#111215"
+              strokeWidth="1"
+            />
+          </svg>
+        )}
 
         {(workMode === 'object' || workMode === 'edit') && (
           <div
@@ -1300,13 +1595,23 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
             className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 rounded-xl bg-[#181a1f]/95 border shadow-[0_10px_28px_rgba(0,0,0,0.45)] flex flex-wrap items-center justify-center gap-2 max-w-[94vw] ${
               modalTransform.mode === 'move'
                 ? 'border-[#5ecd6e]/80'
-                : 'border-[#22d3ee]/80'
+                : modalTransform.mode === 'rotate'
+                  ? 'border-[#22d3ee]/80'
+                  : modalTransform.mode === 'scale'
+                    ? 'border-[#a78bfa]/80'
+                    : 'border-[#22d3ee]/80'
             }`}
           >
             <div className="flex items-center gap-1.5">
               <span
                 className={`w-2 h-2 rounded-full ${
-                  modalTransform.mode === 'move' ? 'bg-[#5ecd6e]' : 'bg-[#22d3ee]'
+                  modalTransform.mode === 'move'
+                    ? 'bg-[#5ecd6e]'
+                    : modalTransform.mode === 'rotate'
+                      ? 'bg-[#22d3ee]'
+                      : modalTransform.mode === 'scale'
+                        ? 'bg-[#a78bfa]'
+                        : 'bg-[#22d3ee]'
                 }`}
               />
               <span className="text-xs font-bold text-[#f3f4f6] whitespace-nowrap">
@@ -1314,18 +1619,25 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
                   ? 'Vertex Slide'
                   : modalTransform.mode === 'edge_slide'
                     ? 'Edge Slide'
-                    : 'Mover (G)'}
+                    : modalTransform.mode === 'rotate'
+                      ? 'Rotar (R)'
+                      : modalTransform.mode === 'scale'
+                        ? 'Escalar (S)'
+                        : 'Mover (G)'}
               </span>
               <span className="text-[11px] font-mono-tabular text-[#9ca3af] whitespace-nowrap">
                 {modalStatus
                   ? modalStatus.deltaText
-                  : modalTransform.mode === 'move'
-                    ? 'Arrastra para mover'
-                    : 'Arrastra para deslizar'}
+                  : modalTransform.mode === 'vertex_slide' ||
+                      modalTransform.mode === 'edge_slide'
+                    ? 'Arrastra para deslizar'
+                    : 'Mueve el cursor y confirma'}
               </span>
             </div>
 
-            {modalTransform.mode === 'move' ? (
+            {modalTransform.mode === 'move' ||
+            modalTransform.mode === 'rotate' ||
+            modalTransform.mode === 'scale' ? (
               <div className="flex items-center gap-1 pl-1 border-l border-[#2e3340]">
                 {(
                   [
@@ -1379,10 +1691,17 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
               <button
                 type="button"
                 data-testid="modal-transform-confirm"
-                onClick={() => engineRef.current?.confirmModalSlidePreview()}
+                onClick={() => {
+                  if (modalTransform.source === 'keyboard') {
+                    keyboardTransformActiveRef.current = false;
+                    engineRef.current?.confirmKeyboardTransform();
+                  } else {
+                    engineRef.current?.confirmModalSlidePreview();
+                  }
+                }}
                 className="px-2.5 py-1 rounded-lg bg-[#22d3ee] hover:bg-[#67e8f9] text-[#0f1115] text-[11px] font-bold transition-colors touch-manipulation"
               >
-                Confirmar
+                Confirmar · Enter
               </button>
             )}
           </div>

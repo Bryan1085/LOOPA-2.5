@@ -8,6 +8,7 @@ import {
 export interface TrackedPointer {
   id: number;
   pointerType: string;
+  button: number;
   startX: number;
   startY: number;
   currX: number;
@@ -504,6 +505,7 @@ export class TouchGestureManager {
     const tracked: TrackedPointer = {
       id: e.pointerId,
       pointerType: e.pointerType,
+      button: e.button,
       startX: e.clientX,
       startY: e.clientY,
       currX: e.clientX,
@@ -633,6 +635,41 @@ export class TouchGestureManager {
       const boxEnabled =
         this.config.doubleTapBoxSelect !== false &&
         !this.callbacks.isBoxSelectDisabled?.();
+
+      if (
+        boxEnabled &&
+        e.pointerType === 'mouse' &&
+        e.button === 0 &&
+        effMods.shift &&
+        !effMods.ctrl &&
+        !effMods.alt
+      ) {
+        this.lastTap = null;
+        this.clearLongPressTimer();
+        this.clearShiftHoldTimer();
+        this.boxSelectArmed = {
+          pointerId: e.pointerId,
+          pointerType: e.pointerType,
+          startX: e.clientX,
+          startY: e.clientY,
+          currX: e.clientX,
+          currY: e.clientY,
+          downTime: now,
+          activeDrag: false,
+        };
+        try {
+          this.element.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore if element cannot capture pointer
+        }
+        this.callbacks.onTouchNavigationChange(
+          this.pointers,
+          effMods,
+          true,
+        );
+        return;
+      }
+
       const intervalMs = Math.max(
         180,
         Math.min(600, this.config.doubleTapIntervalMs ?? 320),

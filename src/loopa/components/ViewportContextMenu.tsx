@@ -4,6 +4,7 @@ import {
   Box,
   Check,
   CheckSquare,
+  Circle,
   Columns,
   Copy,
   EyeOff,
@@ -43,10 +44,12 @@ export interface ContextMenuState {
   clientY: number;
   hitObjectId: string | null;
   hitComponentId: string | null;
+  variant?: 'default' | 'loop-tools';
 }
 
 interface ViewportContextMenuProps {
   menu: ContextMenuState;
+  variant?: 'default' | 'loop-tools';
   workMode: WorkMode;
   editSelectionMode: EditSelectionMode;
   selectedObjectName: string | null;
@@ -98,6 +101,7 @@ interface ContextAction {
 
 export const ViewportContextMenu: React.FC<ViewportContextMenuProps> = ({
   menu,
+  variant = menu.variant ?? 'default',
   workMode,
   editSelectionMode,
   selectedObjectName,
@@ -150,24 +154,103 @@ export const ViewportContextMenu: React.FC<ViewportContextMenuProps> = ({
       left: Math.max(pad, Math.min(maxX, menu.clientX + 8)),
       top: Math.max(pad, Math.min(maxY, menu.clientY + 8)),
     });
-  }, [menu.clientX, menu.clientY, workMode, editSelectionMode, selectedCount]);
+  }, [
+    menu.clientX,
+    menu.clientY,
+    menu.variant,
+    variant,
+    workMode,
+    editSelectionMode,
+    selectedCount,
+  ]);
 
   const title =
-    workMode === 'object'
-      ? hasSelectedObject
-        ? `Objeto · ${selectedObjectName ?? 'Selección'}`
-        : 'Escena 3D'
-      : `Edición · ${
-          editSelectionMode === 'vertex'
-            ? 'Vértices'
-            : editSelectionMode === 'edge'
-              ? 'Aristas'
-              : 'Caras'
-        } (${selectedCount})`;
+    variant === 'loop-tools'
+      ? 'Loop Tools'
+      : workMode === 'object'
+        ? hasSelectedObject
+          ? `Objeto · ${selectedObjectName ?? 'Selección'}`
+          : 'Escena 3D'
+        : `Edición · ${
+            editSelectionMode === 'vertex'
+              ? 'Vértices'
+              : editSelectionMode === 'edge'
+                ? 'Aristas'
+                : 'Caras'
+          } (${selectedCount})`;
 
   const actions: ContextAction[] = [];
 
-  if (workMode === 'object') {
+  if (variant === 'loop-tools') {
+    const canSelectTopology =
+      workMode === 'edit' &&
+      editSelectionMode === 'edge' &&
+      Boolean(menu.hitComponentId);
+    actions.push(
+      {
+        id: 'select_loop',
+        label: 'Seleccionar Loop',
+        icon: <GitCommitHorizontal className="w-4 h-4 text-[#38bdf8]" />,
+        disabled: !canSelectTopology || !onSelectEdgeTopology,
+        onSelect: () => {
+          onSelectEdgeTopology?.('loop', menu.hitComponentId ?? undefined);
+          onClose();
+        },
+      },
+      {
+        id: 'select_ring',
+        label: 'Seleccionar Ring',
+        icon: <GitMerge className="w-4 h-4 text-[#a78bfa]" />,
+        disabled: !canSelectTopology || !onSelectEdgeTopology,
+        onSelect: () => {
+          onSelectEdgeTopology?.('ring', menu.hitComponentId ?? undefined);
+          onClose();
+        },
+      },
+      {
+        id: 'loop_cut',
+        label: 'Corte de bucle',
+        icon: <Scissors className="w-4 h-4 text-[#38bdf8]" />,
+        disabled: workMode !== 'edit' || editSelectionMode !== 'edge',
+        dividerAfter: true,
+        onSelect: () => {
+          onStartOperator('loop_cut');
+          onClose();
+        },
+      },
+      {
+        id: 'circle_selection',
+        label: 'Circular selección',
+        icon: <Circle className="w-4 h-4 text-[#5ecd6e]" />,
+        disabled: selectedVertexCount < 3,
+        onSelect: () => {
+          onStartOperator('circle');
+          onClose();
+        },
+      },
+      {
+        id: 'flatten_selection',
+        label: 'Aplanar selección',
+        icon: <Minimize2 className="w-4 h-4 text-[#60a5fa]" />,
+        disabled: selectedVertexCount < 3,
+        onSelect: () => {
+          onStartOperator('flatten');
+          onClose();
+        },
+      },
+      {
+        id: 'smooth_selection',
+        label: 'Suavizar selección',
+        icon: <Grid className="w-4 h-4 text-[#a78bfa]" />,
+        disabled: selectedVertexCount === 0,
+        dividerAfter: true,
+        onSelect: () => {
+          onStartOperator('smooth');
+          onClose();
+        },
+      },
+    );
+  } else if (workMode === 'object') {
     if (hasSelectedObject) {
       actions.push(
         {

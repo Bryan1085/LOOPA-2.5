@@ -257,6 +257,31 @@ export function appendMeshGeometry(
   return { vertexIds, edgeIds, faceIds };
 }
 
+export function appendTransformedMeshGeometry(
+  target: EditableMesh,
+  source: EditableMesh,
+  sourceTransform: { position: Vec3; rotation: Vec3; scale: Vec3 },
+  targetTransform: { position: Vec3; rotation: Vec3; scale: Vec3 },
+): DuplicatedMeshComponents {
+  const worldMesh = applyObjectTransformToMesh(source, sourceTransform);
+  const targetMatrix = new THREE.Matrix4().compose(
+    new THREE.Vector3(...targetTransform.position),
+    new THREE.Quaternion().setFromEuler(
+      new THREE.Euler(...targetTransform.rotation, 'XYZ'),
+    ),
+    new THREE.Vector3(...targetTransform.scale),
+  );
+  const targetMatrixInverse = targetMatrix.invert();
+  for (const vertex of worldMesh.vertices) {
+    const position = new THREE.Vector3(...vertex.position).applyMatrix4(
+      targetMatrixInverse,
+    );
+    vertex.position = [position.x, position.y, position.z];
+  }
+  worldMesh.clearCustomNormals();
+  return appendMeshGeometry(target, worldMesh);
+}
+
 export function duplicateSelectedGeometry(
   mesh: EditableMesh,
   mode: EditSelectionMode,

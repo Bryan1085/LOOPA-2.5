@@ -1,15 +1,33 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_MODELER_SETTINGS } from "../core/project/storage";
-import { Viewport3D } from "./Viewport3D";
+import { Viewport3D, Viewport3DHandle } from "./Viewport3D";
+
+const viewportEngineMocks = vi.hoisted(() => ({
+  setCameraPreset: vi.fn(),
+  hitTestEditComponentAt: vi.fn(() => "edge-42"),
+  beginKeyboardTransform: vi.fn(() => true),
+  confirmKeyboardTransform: vi.fn(),
+  cancelKeyboardTransform: vi.fn(),
+  getEditSelectionPivotScreen: vi.fn(() => ({ x: 20, y: 25 })),
+  getExtrudePointerDistanceDelta: vi.fn(() => 0.125),
+}));
 
 vi.mock("../engine/ViewportEngine", () => ({
   ViewportEngine: class MockViewportEngine {
     syncScene = vi.fn();
     dispose = vi.fn();
-    setCameraPreset = vi.fn();
+    setCameraPreset = viewportEngineMocks.setCameraPreset;
+    hitTestEditComponentAt = viewportEngineMocks.hitTestEditComponentAt;
     focusSelected = vi.fn();
     setOrbitFromDelta = vi.fn();
+    beginKeyboardTransform = viewportEngineMocks.beginKeyboardTransform;
+    confirmKeyboardTransform = viewportEngineMocks.confirmKeyboardTransform;
+    cancelKeyboardTransform = viewportEngineMocks.cancelKeyboardTransform;
+    getEditSelectionPivotScreen = viewportEngineMocks.getEditSelectionPivotScreen;
+    getExtrudePointerDistanceDelta =
+      viewportEngineMocks.getExtrudePointerDistanceDelta;
   },
 }));
 
@@ -94,6 +112,96 @@ function createViewportProps(
   };
 }
 
+describe("Viewport3D keyboard shortcut controls", () => {
+  it("updates extrude distance from mouse movement and renders an axis guide", () => {
+    const onUpdateOperatorConfig = vi.fn();
+    const operatorSession = {
+      objectId: "object-1",
+      baseMesh: {
+        vertices: [],
+        edges: [],
+        faces: [],
+        nextVertexNum: 1,
+        nextEdgeNum: 1,
+        nextFaceNum: 1,
+      },
+      baseSelectionMode: "face" as const,
+      baseSelectedIds: [],
+      config: {
+        type: "extrude" as const,
+        params: {
+          distance: 0.2,
+          axis: "x" as const,
+          individual: false,
+        },
+      },
+    };
+    render(
+      <Viewport3D
+        {...createViewportProps({ operatorSession, onUpdateOperatorConfig })}
+      />,
+    );
+
+    expect(screen.getByTestId("extrude-move-guide")).toHaveAttribute(
+      "aria-label",
+      "Guía de extrusión x",
+    );
+    fireEvent.pointerMove(window, { clientX: 12, clientY: 14 });
+
+    expect(
+      viewportEngineMocks.getExtrudePointerDistanceDelta,
+    ).toHaveBeenCalledWith(0, 0, 12, 14, "x");
+    expect(onUpdateOperatorConfig).toHaveBeenCalledWith({
+      type: "extrude",
+      params: { distance: 0.325, axis: "x", individual: false },
+    });
+  });
+
+  it("starts, confirms, and cancels keyboard-driven transforms", () => {
+    const ref = createRef<Viewport3DHandle>();
+    viewportEngineMocks.beginKeyboardTransform.mockClear();
+    viewportEngineMocks.confirmKeyboardTransform.mockClear();
+    viewportEngineMocks.cancelKeyboardTransform.mockClear();
+    render(<Viewport3D {...createViewportProps()} ref={ref} />);
+
+    act(() => {
+      expect(ref.current?.startKeyboardTransform("rotate")).toBe(true);
+      ref.current?.confirmKeyboardTransform();
+      ref.current?.cancelKeyboardTransform();
+    });
+
+    expect(viewportEngineMocks.beginKeyboardTransform).toHaveBeenCalledWith(
+      "rotate",
+      0,
+      0,
+    );
+    expect(viewportEngineMocks.confirmKeyboardTransform).toHaveBeenCalledOnce();
+    expect(viewportEngineMocks.cancelKeyboardTransform).toHaveBeenCalledOnce();
+  });
+
+  it("exposes add-menu and focused camera preset actions for keyboard shortcuts", () => {
+    const ref = createRef<Viewport3DHandle>();
+    viewportEngineMocks.setCameraPreset.mockClear();
+    render(
+      <Viewport3D
+        {...createViewportProps({ projection: "orthographic" })}
+        ref={ref}
+      />,
+    );
+
+    act(() => {
+      ref.current?.openAddPrimitiveMenu();
+      ref.current?.setCameraPreset("top", true);
+    });
+
+    expect(screen.getByRole("button", { name: /Cubo/ })).toBeInTheDocument();
+    expect(viewportEngineMocks.setCameraPreset).toHaveBeenCalledWith(
+      "top",
+      true,
+    );
+  });
+});
+
 describe("Viewport3D modifier combo menu guard", () => {
   it.each(["object", "edit"] as const)(
     "offers primitive insertion in %s mode",
@@ -133,6 +241,35 @@ describe("Viewport3D modifier combo menu guard", () => {
       />,
     );
     expect(screen.queryByText(/Operaciones/i)).not.toBeInTheDocument();
+  });
+
+  describe("Viewport3D Loop Tools context menu", () => {
+    it("opens the Loop Tools menu on right-click in edit mode and selects the hit edge loop", () => {
+      const onSelectEdgeTopology = vi.fn();
+      const { container } = render(
+        <Viewport3D
+          {...createViewportProps({
+            workMode: "edit",
+            editSelectionMode: "edge",
+            onSelectEdgeTopology,
+          })}
+        />,
+      );
+      const viewport = container.querySelector("main > div > div");
+      expect(viewport).not.toBeNull();
+
+      fireEvent.contextMenu(viewport as HTMLElement, {
+        clientX: 120,
+        clientY: 90,
+      });
+      expect(screen.getByText("Loop Tools")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Circular selección" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Aplanar selección" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Suavizar selección" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Seleccionar Loop" }));
+      expect(onSelectEdgeTopology).toHaveBeenCalledWith("loop", "edge-42");
+    });
   });
 
   it("aligns the + primitive button cleanly after quick controls without overlapping object/edit or vertex/edge/face buttons in fullscreen", () => {

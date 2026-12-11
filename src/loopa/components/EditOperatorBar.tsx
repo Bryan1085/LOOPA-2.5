@@ -3,6 +3,7 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Circle,
   Columns,
   FlipHorizontal,
   GitMerge,
@@ -71,6 +72,18 @@ const OPERATOR_META: Record<
   merge_by_distance: {
     title: 'Fusionar por Distancia',
     icon: <Minimize2 className="w-4 h-4 text-[#5ecd6e]" />,
+  },
+  circle: {
+    title: 'Circular selección',
+    icon: <Circle className="w-4 h-4 text-[#5ecd6e]" />,
+  },
+  flatten: {
+    title: 'Aplanar selección',
+    icon: <Minimize2 className="w-4 h-4 text-[#60a5fa]" />,
+  },
+  smooth: {
+    title: 'Suavizar selección',
+    icon: <Grid className="w-4 h-4 text-[#a78bfa]" />,
   },
   dissolve_limited: {
     title: 'Limited Dissolve',
@@ -184,6 +197,30 @@ export const EditOperatorBar: React.FC<EditOperatorBarProps> = ({
         +
       </button>
     </div>
+  );
+
+  const renderIntegerField = (
+    label: string,
+    value: number,
+    min: number,
+    max: number,
+    onChange: (next: number) => void,
+  ) => (
+    <input
+      type="number"
+      aria-label={label}
+      min={min}
+      max={max}
+      step={1}
+      value={value}
+      onChange={(event) => {
+        const parsed = Number.parseInt(event.target.value, 10);
+        if (Number.isFinite(parsed)) {
+          onChange(Math.max(min, Math.min(max, parsed)));
+        }
+      }}
+      className="w-12 h-8 px-1 rounded bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular font-semibold text-[#f3f4f6] text-center focus:outline-none focus:border-[#5ecd6e]"
+    />
   );
 
   return (
@@ -471,17 +508,22 @@ export const EditOperatorBar: React.FC<EditOperatorBarProps> = ({
                   params: { ...config.params, width },
                 }),
             )}
-            {renderStepper(
-              'Segmentos',
-              config.params.segments,
-              1,
-              5,
-              (segments) =>
-                onUpdateConfig({
-                  type: 'bevel',
-                  params: { ...config.params, segments },
-                }),
-            )}
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-medium text-[#b4bac4] whitespace-nowrap mr-0.5">
+                Segmentos
+              </span>
+              {renderIntegerField(
+                'Segmentos',
+                config.params.segments,
+                1,
+                5,
+                (segments) =>
+                  onUpdateConfig({
+                    type: 'bevel',
+                    params: { ...config.params, segments },
+                  }),
+              )}
+            </div>
             {renderNumberControl(
               'Perfil',
               config.params.profile,
@@ -513,6 +555,47 @@ export const EditOperatorBar: React.FC<EditOperatorBarProps> = ({
             >
               Limitar solapamiento
             </button>
+          </>
+        )}
+
+        {config.type === 'smooth' && (
+          <>
+            <label className="flex items-center gap-2 min-w-[220px]">
+              <span className="text-[11px] font-medium text-[#b4bac4] whitespace-nowrap">
+                Intensidad
+              </span>
+              <input
+                type="range"
+                min={0.05}
+                max={1}
+                step={0.05}
+                value={config.params.factor}
+                onChange={(event) =>
+                  onUpdateConfig({
+                    type: 'smooth',
+                    params: {
+                      ...config.params,
+                      factor: Number(event.target.value),
+                    },
+                  })
+                }
+                className="w-28 accent-[#a78bfa] cursor-pointer"
+              />
+              <span className="w-9 text-right text-xs font-mono-tabular text-[#f3f4f6]">
+                {config.params.factor.toFixed(2)}
+              </span>
+            </label>
+            {renderStepper(
+              'Pasadas',
+              config.params.iterations,
+              1,
+              10,
+              (iterations) =>
+                onUpdateConfig({
+                  type: 'smooth',
+                  params: { ...config.params, iterations },
+                }),
+            )}
           </>
         )}
 
@@ -557,26 +640,12 @@ export const EditOperatorBar: React.FC<EditOperatorBarProps> = ({
               >
                 −
               </button>
-              <input
-                type="number"
-                min={1}
-                max={24}
-                step={1}
-                value={config.params.cuts}
-                onChange={(e) => {
-                  const parsed = parseInt(e.target.value, 10);
-                  if (!Number.isNaN(parsed)) {
-                    onUpdateConfig({
-                      type: 'loop_cut',
-                      params: {
-                        ...config.params,
-                        cuts: Math.max(1, Math.min(24, parsed)),
-                      },
-                    });
-                  }
-                }}
-                className="w-12 h-8 px-1 rounded bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular font-semibold text-[#f3f4f6] text-center focus:outline-none focus:border-[#38bdf8]"
-              />
+              {renderIntegerField('Cortes', config.params.cuts, 1, 24, (cuts) =>
+                onUpdateConfig({
+                  type: 'loop_cut',
+                  params: { ...config.params, cuts },
+                }),
+              )}
               <button
                 type="button"
                 onClick={() =>
