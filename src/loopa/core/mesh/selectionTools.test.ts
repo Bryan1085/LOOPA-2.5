@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { EditableMesh } from './EditableMesh';
-import { applySelectionTool } from './selectionTools';
+import {
+  applySelectionTool,
+  convertNgonToQuads,
+} from './selectionTools';
 
 function createQuad(points: [number, number, number][]) {
   const mesh = new EditableMesh();
@@ -11,6 +14,39 @@ function createQuad(points: [number, number, number][]) {
 }
 
 describe('selection mesh tools', () => {
+  it('converts a selected Ngon into quads and preserves face UVs', () => {
+    const mesh = new EditableMesh();
+    const points = [
+      [0, 0, 0],
+      [2, 0, 0],
+      [2.5, 1.5, 0],
+      [1, 2.5, 0],
+      [-0.5, 1.5, 0],
+    ] as [number, number, number][];
+    const vertices = points.map((point) => mesh.addVertex(...point));
+    const face = mesh.addFace(vertices.map((vertex) => vertex.id));
+    if (!face) throw new Error('Failed to create test Ngon');
+    face.uvs = [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0.5, 1],
+      [0, 1],
+    ];
+
+    const result = convertNgonToQuads(mesh, new Set([face.id]));
+
+    expect(result.error).toBeUndefined();
+    expect(mesh.faces).toHaveLength(5);
+    expect(mesh.faces.every((candidate) => candidate.vertexIds.length === 4)).toBe(
+      true,
+    );
+    expect(result.nextSelectedIds.size).toBe(5);
+    expect(mesh.faces.every((candidate) => candidate.uvs?.length === 4)).toBe(
+      true,
+    );
+  });
+
   it('moves selected face vertices onto a common circle', () => {
     const { mesh, face } = createQuad([
       [-2, -1, 0],

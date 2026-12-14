@@ -14,8 +14,10 @@ export type PrimitiveType =
 
 export interface PrimitiveOptions {
   size?: number;
-  radius?: number;
+  width?: number;
+  depth?: number;
   height?: number;
+  radius?: number;
   segments?: number;
   rings?: number;
 }
@@ -72,6 +74,29 @@ export function createCubeMesh(size = 2): EditableMesh {
   mesh.addFace([v1, v5, v6, v2]); // Right (+X)
   mesh.addFace([v4, v0, v3, v7]); // Left (-X)
 
+  return mesh;
+}
+
+export function createBoxMesh(
+  width = 2,
+  depth = 2,
+  height = 2,
+): EditableMesh {
+  const mesh = createCubeMesh(2);
+  const scaleX = width / 2;
+  const scaleY = depth / 2;
+  const scaleZ = height / 2;
+
+  for (const vertex of mesh.vertices) {
+    vertex.position = [
+      vertex.position[0] * scaleX,
+      vertex.position[1] * scaleY,
+      vertex.position[2] * scaleZ,
+    ];
+  }
+
+  mesh.clearCustomNormals();
+  mesh.rebuildIndices();
   return mesh;
 }
 
@@ -567,6 +592,17 @@ export function createPrimitiveMesh(
     case 'plane':
       return createPlaneMesh(options.size ?? 2);
     case 'cube':
+      if (
+        options.width !== undefined ||
+        options.depth !== undefined ||
+        options.height !== undefined
+      ) {
+        return createBoxMesh(
+          options.width ?? options.size ?? 2,
+          options.depth ?? options.size ?? 2,
+          options.height ?? options.size ?? 2,
+        );
+      }
       return createCubeMesh(options.size ?? 2);
     case 'circle':
       return createCircleMesh(options.radius ?? 1, options.segments ?? 32);

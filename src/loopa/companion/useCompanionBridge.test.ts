@@ -5,9 +5,43 @@ import {
   getActiveScene,
 } from '../core/project/hierarchy';
 import type { CompanionBridgeAdapterStore } from './useCompanionBridge';
-import { buildCompanionProjectSnapshot } from './useCompanionBridge';
+import {
+  buildCompanionProjectSnapshot,
+  buildLightweightObjectSummary,
+} from './useCompanionBridge';
 
 describe('Companion project preview', () => {
+  it('includes point-light settings in the remote project summary', () => {
+    const project = createProjectFromTemplate({
+      name: 'Light preview',
+      templateId: 'cube',
+    });
+    const object = getActiveScene(project).objects[0];
+    const lightObject = {
+      ...object,
+      id: 'point-light-1',
+      name: 'Point Light',
+      objectType: 'light' as const,
+      light: {
+        lightType: 'point' as const,
+        color: '#ff9900',
+        intensity: 22,
+        distance: 12,
+        enabled: true,
+        showIcon: true,
+      },
+    };
+
+    const summary = buildLightweightObjectSummary(
+      lightObject,
+      [lightObject],
+      project.materials ?? [],
+    );
+
+    expect(summary.objectType).toBe('light');
+    expect(summary.light).toEqual(lightObject.light);
+  });
+
   it('sends renderable triangle positions for the selected scene objects', () => {
     const project = createProjectFromTemplate({
       name: 'Preview',

@@ -30,3 +30,11 @@ npm run dev
 The Vercel deployment serves the built app and its API/WebSocket routes. Companion and project-sync sessions use Redis so multiple function instances can share device state. Configure `REDIS_URL` in the Vercel **Preview** environment before deploying a preview; keep it out of source control and local logs.
 
 Run `vercel` from the linked project directory to create a preview. Test that preview before using `vercel --prod`; production deployment is a separate, explicit step. If Vercel Deployment Protection is enabled, each device must be authenticated to access the preview.
+
+## Importar ficha técnica de IA
+
+LOOPA puede importar el JSON descargado por `LOOPA-AI-Prototype` mediante el menú **Archivo → IMPORTAR**.
+
+La ficha debe contener dimensiones positivas en `width`, `depth` y `height`. Las unidades admitidas son `mm`, `cm`, `m` e `in`. El importador crea una caja con esas medidas y usa `name` como nombre del objeto.
+
+Actualmente el prototipo genera cajas paramétricas. Las formas complejas deben convertirse en operaciones más específicas antes de importar.

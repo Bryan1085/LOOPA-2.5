@@ -910,10 +910,26 @@ export default function App() {
         await handleImageFileSelected(fileList, 'png');
       } else if (lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')) {
         await handleImageFileSelected(fileList, 'jpg');
+      } else if (lowerName.endsWith('.json')) {
+        try {
+          const text = await file.text();
+          const res = store.importModelSpec(text);
+          if (!res.ok) {
+            setIoError({
+              title: 'Ficha técnica no compatible',
+              message: res.error ?? 'No se pudo crear el modelo desde la ficha.',
+            });
+          }
+        } catch {
+          setIoError({
+            title: 'Ficha técnica no compatible',
+            message: 'No se pudo leer el archivo JSON seleccionado.',
+          });
+        }
       } else {
         setIoError({
           title: 'Formato no compatible',
-          message: 'Selecciona OBJ, STL, GLB, PNG, JPG o JPEG.',
+          message: 'Selecciona OBJ, STL, GLB, JSON, PNG, JPG o JPEG.',
         });
       }
     },
@@ -922,6 +938,7 @@ export default function App() {
       handleImageFileSelected,
       handleObjFilesSelected,
       handleStlFileSelected,
+      store,
     ],
   );
 
@@ -2831,7 +2848,7 @@ export default function App() {
       <input
         ref={externalImportInputRef}
         type="file"
-        accept=".obj,.mtl,.stl,.glb,.png,.jpg,.jpeg,image/png,image/jpeg"
+        accept=".obj,.mtl,.stl,.glb,.json,.png,.jpg,.jpeg,application/json,image/png,image/jpeg"
         multiple
         className="hidden"
         onChange={(e) => {
@@ -3402,6 +3419,7 @@ export default function App() {
               onSelectSeams={store.selectSeams}
               onDeselectSeams={store.deselectSeams}
               onStartOperator={store.startEditOperator}
+              onConvertNgonToQuads={store.convertSelectedNgonsToQuads}
               onSwitchMergeOperator={store.switchMergeOperator}
               onFillSelection={store.executeFillSelection}
               onConnectVertexPath={store.executeConnectVertexPath}
@@ -3566,6 +3584,7 @@ export default function App() {
           onSelectSeams={store.selectSeams}
           onDeselectSeams={store.deselectSeams}
           onStartOperator={store.startEditOperator}
+          onConvertNgonToQuads={store.convertSelectedNgonsToQuads}
           onSwitchMergeOperator={store.switchMergeOperator}
           onFillSelection={store.executeFillSelection}
           onConnectVertexPath={store.executeConnectVertexPath}

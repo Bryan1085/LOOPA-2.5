@@ -193,7 +193,7 @@ export interface UseCompanionBridgeResult {
   disconnectAllDevices: () => Promise<void>;
 }
 
-function buildLightweightObjectSummary(
+export function buildLightweightObjectSummary(
   obj: SceneObjectData,
   allObjects: SceneObjectData[],
   materials: NonNullable<ProjectData['materials']>,
@@ -297,6 +297,7 @@ function buildLightweightObjectSummary(
     geometryOrigin: effectiveObject.geometryOrigin,
     isProcedural: isProceduralObject(obj, allObjects),
     geometryVersion,
+    ...(effectiveObject.light ? { light: effectiveObject.light } : {}),
     ...(previewPositions.length > 0 ? { previewPositions } : {}),
     ...(previewNormals.length > 0 ? { previewNormals } : {}),
     ...(previewUvs?.length ? { previewUvs } : {}),

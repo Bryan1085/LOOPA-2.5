@@ -185,6 +185,7 @@ interface Viewport3DProps {
   onSelectAll: () => void;
   onDeselectAll: () => void;
   onStartOperator: (type: EditOperatorType) => void;
+  onConvertNgonToQuads: () => void;
   onSwitchMergeOperator?: (target: 'merge' | 'merge_by_distance') => void;
   onFillSelection: () => void;
   onConnectVertexPath: () => void;
@@ -306,6 +307,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       onSelectAll,
       onDeselectAll,
       onStartOperator,
+      onConvertNgonToQuads,
       onSwitchMergeOperator,
       onFillSelection,
       onConnectVertexPath,
@@ -1106,7 +1108,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
 
   const editSelectionDetails = useMemo(() => {
     if (workMode !== 'edit' || !selectedObject) {
-      return { vertexCount: 0, canInset: false };
+      return { vertexCount: 0, canInset: false, canConvertNgonToQuads: false };
     }
     const editable = EditableMesh.fromJSON(selectedObject.mesh);
     const verts = editable.getVertexIdsFromSelection(
@@ -1116,7 +1118,15 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
     const canInset =
       (editSelectionMode === 'face' && selectedComponentIds.size > 0) ||
       editable.faces.some((f) => f.vertexIds.every((vid) => verts.has(vid)));
-    return { vertexCount: verts.size, canInset };
+    const canConvertNgonToQuads =
+      editSelectionMode === 'face' &&
+      editable.faces.some(
+        (face) =>
+          selectedComponentIds.has(face.id) &&
+          face.vertexIds.length > 4 &&
+          !face.hidden,
+      );
+    return { vertexCount: verts.size, canInset, canConvertNgonToQuads };
   }, [editSelectionMode, selectedComponentIds, selectedObject, workMode]);
 
   const effectiveModifiers: TouchModifierState = useMemo(
@@ -1494,6 +1504,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
             selectedCount={selectedComponentIds.size}
             selectedVertexCount={editSelectionDetails.vertexCount}
             canInset={editSelectionDetails.canInset}
+            canConvertNgonToQuads={editSelectionDetails.canConvertNgonToQuads}
             showFaceOrientation={Boolean(settings.showFaceOrientation)}
             proportionalEnabled={settings.proportionalEditing.enabled}
             canUndo={canUndo}
@@ -1513,6 +1524,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
             onDeselectAll={onDeselectAll}
             onSelectEdgeTopology={onSelectEdgeTopology}
             onStartOperator={onStartOperator}
+            onConvertNgonToQuads={onConvertNgonToQuads}
             onFillSelection={onFillSelection}
             onConnectVertexPath={onConnectVertexPath}
             onToggleFaceOrientation={onToggleFaceOrientation}

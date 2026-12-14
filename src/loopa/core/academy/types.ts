@@ -24,7 +24,11 @@ export type TutorialIllustrationId =
   | 'chair'
   | 'lamp'
   | 'vase'
-  | 'small_bench';
+  | 'small_bench'
+  | 'nodes_particles'
+  | 'materials_pbr'
+  | 'uvs_unwrap'
+  | 'sculpt_shapes';
 
 export type StepDiagramId =
   | 'primitive_add'

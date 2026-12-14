@@ -58,6 +58,7 @@ interface ViewportContextMenuProps {
   selectedCount: number;
   selectedVertexCount: number;
   canInset: boolean;
+  canConvertNgonToQuads?: boolean;
   showFaceOrientation: boolean;
   proportionalEnabled?: boolean;
   canUndo: boolean;
@@ -74,6 +75,7 @@ interface ViewportContextMenuProps {
   onSelectAll: () => void;
   onDeselectAll: () => void;
   onStartOperator: (type: EditOperatorType) => void;
+  onConvertNgonToQuads?: () => void;
   onSelectEdgeTopology?: (kind: 'loop' | 'ring', targetEdgeId?: string) => void;
   onFillSelection: () => void;
   onConnectVertexPath: () => void;
@@ -110,6 +112,7 @@ export const ViewportContextMenu: React.FC<ViewportContextMenuProps> = ({
   selectedCount,
   selectedVertexCount,
   canInset,
+  canConvertNgonToQuads = false,
   showFaceOrientation,
   proportionalEnabled = false,
   canUndo,
@@ -126,6 +129,7 @@ export const ViewportContextMenu: React.FC<ViewportContextMenuProps> = ({
   onSelectAll,
   onDeselectAll,
   onStartOperator,
+  onConvertNgonToQuads,
   onSelectEdgeTopology,
   onFillSelection,
   onConnectVertexPath,
@@ -215,6 +219,30 @@ export const ViewportContextMenu: React.FC<ViewportContextMenuProps> = ({
         dividerAfter: true,
         onSelect: () => {
           onStartOperator('loop_cut');
+          onClose();
+        },
+      },
+      {
+        id: 'subdivide_selection',
+        label: 'Subdividir selección',
+        icon: <Grid className="w-4 h-4 text-[#5ecd6e]" />,
+        disabled:
+          workMode !== 'edit' ||
+          (editSelectionMode !== 'edge' && editSelectionMode !== 'face') ||
+          selectedCount === 0,
+        onSelect: () => {
+          onStartOperator('subdivide');
+          onClose();
+        },
+      },
+      {
+        id: 'ngon_to_quads',
+        label: 'Convertir Ngon a Quads',
+        icon: <Grid className="w-4 h-4 text-[#38bdf8]" />,
+        disabled: !canConvertNgonToQuads || !onConvertNgonToQuads,
+        dividerAfter: true,
+        onSelect: () => {
+          onConvertNgonToQuads?.();
           onClose();
         },
       },

@@ -452,7 +452,7 @@ export const MaterialPanel: React.FC<MaterialPanelProps> = ({
                       data-testid={
                         property.key === 'opacity'
                           ? 'active-material-opacity-slider'
-                          : undefined
+                          : `active-material-${property.key}-slider`
                       }
                       min={property.key === 'opacity' ? 0.02 : 0}
                       max={1}

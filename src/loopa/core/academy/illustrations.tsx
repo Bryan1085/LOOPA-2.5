@@ -188,6 +188,58 @@ export const TutorialModelIllustration: React.FC<{
           <line x1="28" y1="52" x2="132" y2="52" stroke="#b4743c" strokeWidth="1.5" />
         </svg>
       );
+
+    case 'nodes_particles':
+      return (
+        <svg viewBox="0 0 160 110" className={className} aria-hidden="true">
+          <rect width="160" height="110" rx="8" fill="#10151c" />
+          <circle cx="80" cy="55" r="18" fill="#38bdf8" fillOpacity="0.18" stroke="#38bdf8" strokeWidth="2" />
+          <circle cx="80" cy="55" r="5" fill="#f97316" />
+          {[0, 45, 90, 135, 180, 225, 270, 315].map((angle) => {
+            const rad = (angle * Math.PI) / 180;
+            const x = 80 + Math.cos(rad) * 34;
+            const y = 55 + Math.sin(rad) * 34;
+            return <circle key={angle} cx={x} cy={y} r="3" fill="#5ecd6e" />;
+          })}
+          <path d="M80 55L114 21M80 55L46 89M80 55L114 89M80 55L46 21" stroke="#38bdf8" strokeOpacity="0.45" strokeWidth="1.5" />
+        </svg>
+      );
+
+    case 'materials_pbr':
+      return (
+        <svg viewBox="0 0 160 110" className={className} aria-hidden="true">
+          <rect width="160" height="110" rx="8" fill="#141820" />
+          <circle cx="80" cy="55" r="35" fill="#b45309" />
+          <circle cx="69" cy="43" r="12" fill="#f97316" fillOpacity="0.65" />
+          <circle cx="96" cy="68" r="10" fill="#451a03" fillOpacity="0.8" />
+          <path d="M50 72c18-12 43-12 61 0" stroke="#fed7aa" strokeWidth="2" fill="none" opacity="0.65" />
+          <text x="80" y="103" textAnchor="middle" fill="#cbd5e1" fontSize="9" fontFamily="sans-serif">Rugosidad · Metal · PBR</text>
+        </svg>
+      );
+
+    case 'uvs_unwrap':
+      return (
+        <svg viewBox="0 0 160 110" className={className} aria-hidden="true">
+          <rect width="160" height="110" rx="8" fill="#11151c" />
+          <path d="M35 25l22-10 22 10-22 12Z" fill="#38bdf8" fillOpacity="0.25" stroke="#38bdf8" strokeWidth="2" />
+          <path d="M35 25l22 12v34L35 58Z" fill="#38bdf8" fillOpacity="0.18" stroke="#38bdf8" strokeWidth="2" />
+          <path d="M79 25l22-10 22 10-22 12Z" fill="#5ecd6e" fillOpacity="0.25" stroke="#5ecd6e" strokeWidth="2" />
+          <path d="M79 25l22 12v34L79 58Z" fill="#5ecd6e" fillOpacity="0.18" stroke="#5ecd6e" strokeWidth="2" />
+          <path d="M46 82h70" stroke="#94a3b8" strokeWidth="1.5" strokeDasharray="4 3" />
+          <text x="80" y="101" textAnchor="middle" fill="#cbd5e1" fontSize="9" fontFamily="sans-serif">UVs ordenadas para el material</text>
+        </svg>
+      );
+
+    case 'sculpt_shapes':
+      return (
+        <svg viewBox="0 0 160 110" className={className} aria-hidden="true">
+          <rect width="160" height="110" rx="8" fill="#141820" />
+          <ellipse cx="52" cy="58" rx="25" ry="32" fill="#5ecd6e" fillOpacity="0.65" />
+          <ellipse cx="108" cy="58" rx="28" ry="18" fill="#38bdf8" fillOpacity="0.55" />
+          <path d="M52 26c14 12 18 46 0 64M108 40c-13 8-15 28 0 36" stroke="#e2e8f0" strokeOpacity="0.55" strokeWidth="1.5" fill="none" />
+          <text x="80" y="103" textAnchor="middle" fill="#cbd5e1" fontSize="9" fontFamily="sans-serif">Formas simples · Pinceles · Suavizado</text>
+        </svg>
+      );
   }
 };
 

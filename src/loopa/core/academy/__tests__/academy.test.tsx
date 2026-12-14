@@ -78,15 +78,15 @@ function makeCtx(
   };
 }
 
-describe('Academia LOOPA — Core & 10 Tutorials', () => {
+describe('Academia LOOPA — Core & Ecosystem Tutorials', () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
 
-  it('registers all 10 initial tutorials (5 principiante + 5 básico) with valid metadata and steps', () => {
-    expect(ACADEMY_TUTORIALS).toHaveLength(10);
+  it('registers all tutorials (5 principiante + 9 básico) with valid metadata and steps', () => {
+    expect(ACADEMY_TUTORIALS).toHaveLength(14);
     expect(getTutorialsByDifficulty('principiante')).toHaveLength(5);
-    expect(getTutorialsByDifficulty('basico')).toHaveLength(5);
+    expect(getTutorialsByDifficulty('basico')).toHaveLength(9);
 
     const expectedTitles = [
       'Crear una dona',
@@ -99,11 +99,15 @@ describe('Academia LOOPA — Core & 10 Tutorials', () => {
       'Crear una lámpara',
       'Crear un jarrón',
       'Crear un pequeño banco',
+      'Simular partículas en LOOPA Nodes',
+      'Crear materiales PBR prácticos',
+      'Desplegar UVs para materiales',
+      'Crear formas simples con Sculpt',
     ];
     expect(ACADEMY_TUTORIALS.map((t) => t.title)).toEqual(expectedTitles);
 
     const uniqueIds = new Set(ACADEMY_TUTORIALS.map((t) => t.id));
-    expect(uniqueIds.size).toBe(10);
+    expect(uniqueIds.size).toBe(14);
 
     for (const tutorial of ACADEMY_TUTORIALS) {
       expect(tutorial.estimatedMinutes).toBeGreaterThan(0);
@@ -232,7 +236,7 @@ describe('Academia LOOPA — Core & 10 Tutorials', () => {
 });
 
 describe('Academia LOOPA — UI Components', () => {
-  it('renders all 10 tutorials in LoopaAiAdvisorModal, filters by difficulty, and starts a tutorial', () => {
+  it('renders all ecosystem tutorials in LoopaAiAdvisorModal, filters by difficulty, and starts a tutorial', () => {
     const onStartTutorial = vi.fn();
     const onClose = vi.fn();
 
@@ -254,8 +258,10 @@ describe('Academia LOOPA — UI Components', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'Academia LOOPA' })).toBeInTheDocument();
+    expect(screen.getByText('1/14 completados')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Básico (9)' })).toBeInTheDocument();
     expect(screen.getByText('1. Crear una dona')).toBeInTheDocument();
-    expect(screen.getByText('10. Crear un pequeño banco')).toBeInTheDocument();
+    expect(screen.getByText('14. Crear formas simples con Sculpt')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('academy-filter-basico'));
     expect(screen.queryByText('1. Crear una dona')).not.toBeInTheDocument();

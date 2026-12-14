@@ -37,6 +37,7 @@ interface ViewportRuntime {
   resizeObserver: ResizeObserver;
   modelSignature: string;
   meshes: Map<string, THREE.Mesh>;
+  pointLights: Map<string, THREE.PointLight>;
   textureCache: Map<string, THREE.Texture>;
   cameraInitialized: boolean;
   cameraInteracted: boolean;
@@ -51,21 +52,64 @@ function getModelSignature(objects: CompanionObjectSummary[]): string {
       object.visible,
       object.previewPositions?.length ?? 0,
       object.previewIndices?.length ?? 0,
+      object.light
+        ? [
+            object.light.enabled,
+            object.light.color,
+            object.light.intensity,
+            object.light.distance,
+            object.light.showIcon,
+          ]
+        : null,
     ]),
   );
 }
 
 function disposeModelGroup(group: THREE.Group): void {
   for (const child of group.children) {
-    const mesh = child as THREE.Mesh;
-    mesh.geometry?.dispose();
-    if (Array.isArray(mesh.material)) {
-      for (const material of mesh.material) material.dispose();
-    } else {
-      mesh.material?.dispose();
+    if (child instanceof THREE.Mesh) {
+      child.geometry?.dispose();
+      if (Array.isArray(child.material)) {
+        for (const material of child.material) material.dispose();
+      } else {
+        child.material?.dispose();
+      }
     }
   }
   group.clear();
+}
+
+export function syncCompanionPointLight(
+  light: THREE.PointLight,
+  object: CompanionObjectSummary,
+): void {
+  const data = object.light;
+  if (!data) {
+    light.visible = false;
+    return;
+  }
+  light.visible = object.visible && data.enabled;
+  light.color.set(data.color || '#fff3d6');
+  light.intensity = data.enabled ? Math.max(0, data.intensity) : 0;
+  light.distance = Math.max(0, data.distance);
+  light.decay = 2;
+  light.position.fromArray(object.transform.position);
+  light.rotation.set(...object.transform.rotation);
+  light.scale.fromArray(object.transform.scale);
+}
+
+export function createCompanionPointLight(
+  object: CompanionObjectSummary,
+): THREE.PointLight | null {
+  if (object.objectType !== 'light' || !object.light) return null;
+  const light = new THREE.PointLight(
+    object.light.color || '#fff3d6',
+    object.light.enabled ? object.light.intensity : 0,
+    object.light.distance,
+    2,
+  );
+  syncCompanionPointLight(light, object);
+  return light;
 }
 
 function getTexture(
@@ -332,6 +376,7 @@ export function CompanionViewport({
       resizeObserver,
       modelSignature: '',
       meshes: new Map(),
+      pointLights: new Map(),
       textureCache: new Map(),
       cameraInitialized: false,
       cameraInteracted: false,
@@ -410,10 +455,19 @@ export function CompanionViewport({
     if (runtime.modelSignature !== signature) {
       disposeModelGroup(runtime.modelGroup);
       runtime.meshes.clear();
+      runtime.pointLights.clear();
       const bounds = new THREE.Box3();
       let hasGeometry = false;
 
       for (const object of objects) {
+        if (object.objectType === 'light') {
+          const pointLight = createCompanionPointLight(object);
+          if (pointLight) {
+            runtime.modelGroup.add(pointLight);
+            runtime.pointLights.set(object.id, pointLight);
+          }
+          continue;
+        }
         if (!object.visible || !object.previewPositions?.length) continue;
         const geometry = new THREE.BufferGeometry();
         geometry.setAttribute(
@@ -475,6 +529,11 @@ export function CompanionViewport({
     }
 
     for (const object of objects) {
+      const pointLight = runtime.pointLights.get(object.id);
+      if (pointLight) {
+        syncCompanionPointLight(pointLight, object);
+        continue;
+      }
       const mesh = runtime.meshes.get(object.id);
       if (!mesh) continue;
       mesh.position.fromArray(object.transform.position);

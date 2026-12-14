@@ -290,6 +290,38 @@ export function targetOpenMaterialsApp(): TutorialControlTarget {
   };
 }
 
+function targetOpenApp(
+  appId: 'sculpt' | 'uvs' | 'nodes',
+  label: string,
+): TutorialControlTarget {
+  const selector = `[data-testid="suite-app-${appId}"]`;
+  return {
+    selector,
+    label,
+    placement: 'bottom',
+    prerequisites: [
+      PREREQ_BARHOME,
+      {
+        selector: '[data-testid="topbar-suite-btn"]',
+        hint: 'Pulsa "Suite" en la barra superior.',
+        skipWhen: () => isElementVisibleInDom(selector),
+      },
+    ],
+  };
+}
+
+export function targetOpenSculptApp(): TutorialControlTarget {
+  return targetOpenApp('sculpt', 'LOOPA Sculpt');
+}
+
+export function targetOpenUVsApp(): TutorialControlTarget {
+  return targetOpenApp('uvs', 'LOOPA UVs');
+}
+
+export function targetOpenNodesApp(): TutorialControlTarget {
+  return targetOpenApp('nodes', 'LOOPA Nodes');
+}
+
 export function targetReturnModelerApp(): TutorialControlTarget {
   const selector = '[data-testid="suite-app-modeler"]';
   return {

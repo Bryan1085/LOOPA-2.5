@@ -2,6 +2,7 @@ import type { TutorialDefinition, TutorialDifficulty } from '../types';
 import { DONUT_TUTORIAL } from './donutTutorial';
 import { BEGINNER_TUTORIALS } from './beginnerTutorials';
 import { BASIC_TUTORIALS } from './basicTutorials';
+import { ECOSYSTEM_TUTORIALS } from './ecosystemTutorials';
 
 /**
  * Extensible registry of Academia LOOPA interactive tutorials.
@@ -12,6 +13,7 @@ export const ACADEMY_TUTORIALS: TutorialDefinition[] = [
   DONUT_TUTORIAL,
   ...BEGINNER_TUTORIALS,
   ...BASIC_TUTORIALS,
+  ...ECOSYSTEM_TUTORIALS,
 ].sort((a, b) => a.order - b.order);
 
 export function getTutorialById(

@@ -129,6 +129,30 @@ const OFFLINE_TOOL_TOPICS: Record<string, OfflineToolEntry> = {
       'Al terminar la forma 3D para darle vida: cerámica, madera, terracota, glaseado o metal.',
     tip: 'Abre "Suite -> LOOPA Materials" arriba para crear o ajustar materiales, y cambia la esfera de sombreado del visor a Material Preview.',
   },
+  nodes: {
+    title: 'LOOPA Nodes y simulación procedural',
+    whatItIs:
+      'LOOPA Nodes conecta operaciones geométricas, instancias y simulaciones mediante nodos.',
+    whenToUse:
+      'Para crear pasto, globos, partículas, distribuciones y efectos que deben recalcularse automáticamente.',
+    tip: 'Abre LOOPA Nodes, usa "+ Agregar nodo" y prueba la demo de partículas para aprender Simulation Zone y Particle Motion.',
+  },
+  uv: {
+    title: 'Desplegado UV',
+    whatItIs:
+      'Las UVs convierten la superficie 3D en coordenadas 2D para aplicar materiales y texturas sin deformación excesiva.',
+    whenToUse:
+      'Antes de aplicar una textura detallada o cuando el material necesita alinearse con la geometría.',
+    tip: 'Despliega las islas, usa Pack y activa el checker para detectar distorsiones antes de sincronizar al visor 3D.',
+  },
+  sculpt: {
+    title: 'Escultura digital',
+    whatItIs:
+      'Los pinceles de Sculpt añaden, suavizan, arrastran o pellizcan la superficie directamente.',
+    whenToUse:
+      'Para crear formas orgánicas simples, rocas, piezas redondeadas y siluetas naturales.',
+    tip: 'Empieza con Clay para añadir volumen, ajusta el radio y termina con Smooth para limpiar la forma.',
+  },
 };
 
 export function getOfflineToolHelp(topicKey?: string): OfflineToolEntry {

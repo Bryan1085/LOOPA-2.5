@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { emitAcademyAction } from '../core/academy/actionBus';
 import { ModelerCoreAdapter } from '../core/adapters/modelerCoreAdapter';
 import { verifyLoopaCoreSession } from '../core/coreVerify';
+import { parseModelSpecJson } from '../core/io/modelSpec';
 import { EditableMesh, Vec3 } from '../core/mesh/EditableMesh';
 import {
   applyObjectTransformToMesh,
@@ -130,6 +131,7 @@ import {
 import { connectVertexPathMesh } from '../core/mesh/connectVertexPath';
 import {
   applySelectionTool,
+  convertNgonToQuads,
   SelectionTool,
 } from '../core/mesh/selectionTools';
 import { flipNormalsMesh, recalculateOutsideMesh } from '../core/mesh/normals';
@@ -1850,8 +1852,10 @@ export function useModelerStore() {
       type: PrimitiveType,
       options?: PrimitiveOptions,
       targetCollectionId?: string,
+      objectName?: string,
+      forceNewObject = false,
     ) => {
-      if (workMode === 'edit') {
+      if (workMode === 'edit' && !forceNewObject) {
         if (!selectedObject || selectedObject.objectType !== 'mesh') {
           showToast('Selecciona una malla para agregar geometría');
           return;
@@ -1919,11 +1923,14 @@ export function useModelerStore() {
 
       pushHistory(makeSnapshot());
       const mesh = createPrimitiveMesh(type, options);
-      const baseName = PRIMITIVE_LABELS[type];
+      const baseName = objectName?.trim() || PRIMITIVE_LABELS[type];
       const existingCount = activeObjects.filter((o) =>
         o.name.startsWith(baseName),
       ).length;
-      const name = existingCount === 0 ? baseName : `${baseName} ${existingCount + 1}`;
+      const requestedName = objectName?.trim();
+      const name =
+        requestedName ||
+        (existingCount === 0 ? baseName : `${baseName} ${existingCount + 1}`);
       const resolvedCollectionId =
         targetCollectionId &&
         activeScene.collections.some((c) => c.id === targetCollectionId)
@@ -1961,6 +1968,7 @@ export function useModelerStore() {
           objects: [...scene.objects, newObj],
         })),
       );
+
       setSingleSelectedObject(newObj.id);
       setWorkMode('object');
       releaseScreenModifiers();
@@ -1990,6 +1998,35 @@ export function useModelerStore() {
       workMode,
       editSelectionMode,
     ],
+  );
+
+  const importModelSpec = useCallback(
+    (text: string): { ok: boolean; error?: string } => {
+      try {
+        const spec = parseModelSpecJson(text);
+        addPrimitive(
+          'cube',
+          {
+            width: spec.width,
+            depth: spec.depth,
+            height: spec.height,
+          },
+          undefined,
+          spec.name,
+          true,
+        );
+        return { ok: true };
+      } catch (error) {
+        return {
+          ok: false,
+          error:
+            error instanceof Error
+              ? error.message
+              : 'No se pudo importar la ficha técnica.',
+        };
+      }
+    },
+    [addPrimitive],
   );
 
   const selectObject = useCallback(
@@ -8664,6 +8701,76 @@ export function useModelerStore() {
     workMode,
   ]);
 
+  const convertSelectedNgonsToQuads = useCallback(() => {
+    if (!selectedObject || workMode !== 'edit') return;
+    if (isProceduralObject(selectedObject, activeObjects)) {
+      showToast(PROCEDURAL_PROTECTED_NOTICE);
+      return;
+    }
+    if (selectedObject.locked) {
+      showToast('El objeto está bloqueado');
+      return;
+    }
+    if (editSelectionMode !== 'face') {
+      showToast('Cambia al submodo Caras para convertir un Ngon a Quads');
+      return;
+    }
+    if (selectedComponentIds.size === 0) {
+      showToast('Selecciona al menos un Ngon');
+      return;
+    }
+
+    setOperatorSession(null);
+    const mesh = EditableMesh.fromJSON(selectedObject.mesh);
+    const result = convertNgonToQuads(mesh, selectedComponentIds);
+    if (result.error) {
+      showToast(result.error);
+      return;
+    }
+
+    pushHistory(makeSnapshot());
+    result.mesh.clearCustomNormals();
+    result.mesh.rebuildIndices();
+    const updated = result.mesh.toJSON();
+    markTimelapseOp(
+      'ngon_to_quads',
+      `Convertir Ngon a Quads (${result.nextSelectedIds.size})`,
+    );
+    setProject((p) =>
+      updateActiveScene(p, (scene) => {
+        const updatedScene: SceneData = {
+          ...scene,
+          objects: scene.objects.map((o) =>
+            o.id === selectedObject.id ? { ...o, mesh: updated } : o,
+          ),
+        };
+        return applyObjectVersionsAndSyncProcedural(
+          updatedScene,
+          [selectedObject.id],
+          { geometry: true },
+          p.materials ?? projectMaterials,
+        ).nextScene;
+      }),
+    );
+    setSelectedComponentIds(result.nextSelectedIds);
+    setHasUnsavedChanges(true);
+    setMeshRevision((r) => r + 1);
+    showToast(
+      `Ngon convertido a ${result.nextSelectedIds.size} Quads`,
+    );
+  }, [
+    activeObjects,
+    editSelectionMode,
+    makeSnapshot,
+    markTimelapseOp,
+    projectMaterials,
+    pushHistory,
+    selectedComponentIds,
+    selectedObject,
+    showToast,
+    workMode,
+  ]);
+
   const executeConnectVertexPath = useCallback(() => {
     if (!selectedObject || workMode !== 'edit') return;
     if (isProceduralObject(selectedObject, activeObjects)) {
@@ -9469,6 +9576,7 @@ export function useModelerStore() {
     exportNativeProject,
     importNativeProject,
     addPrimitive,
+    importModelSpec,
     addLightObject,
     updateLightProps,
     selectObject,
@@ -9554,6 +9662,7 @@ export function useModelerStore() {
     hideUnselectedEditComponents,
     unhideAllEditComponents,
     executeContextualDelete,
+    convertSelectedNgonsToQuads,
     executeFillSelection,
     executeConnectVertexPath,
     executeQuickDissolve,

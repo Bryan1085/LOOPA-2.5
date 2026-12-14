@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_MODELER_SETTINGS } from "../core/project/storage";
+import type { SceneObjectData } from "../core/project/types";
 import { Viewport3D, Viewport3DHandle } from "./Viewport3D";
 
 const viewportEngineMocks = vi.hoisted(() => ({
@@ -97,6 +98,7 @@ function createViewportProps(
     onSelectAll: vi.fn(),
     onDeselectAll: vi.fn(),
     onStartOperator: vi.fn(),
+    onConvertNgonToQuads: vi.fn(),
     onFillSelection: vi.fn(),
     onConnectVertexPath: vi.fn(),
     onRecalculateOutside: vi.fn(),
@@ -244,6 +246,83 @@ describe("Viewport3D modifier combo menu guard", () => {
   });
 
   describe("Viewport3D Loop Tools context menu", () => {
+    it("offers subdivision and Ngon-to-Quads actions for edit selections", () => {
+      const onStartOperator = vi.fn();
+      const onConvertNgonToQuads = vi.fn();
+      const selectedObject: SceneObjectData = {
+        id: "object-1",
+        name: "Ngon",
+        objectType: "mesh",
+        primitiveType: "custom",
+        collectionId: "collection-1",
+        visible: true,
+        locked: false,
+        transform: {
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          scale: [1, 1, 1],
+        },
+        mesh: {
+          vertices: [
+            { id: "v0", position: [0, 0, 0] },
+            { id: "v1", position: [1, 0, 0] },
+            { id: "v2", position: [1.5, 1, 0] },
+            { id: "v3", position: [0.5, 1.5, 0] },
+            { id: "v4", position: [-0.5, 1, 0] },
+          ],
+          edges: [],
+          faces: [
+            {
+              id: "face-1",
+              vertexIds: ["v0", "v1", "v2", "v3", "v4"],
+            },
+          ],
+          nextVertexNum: 5,
+          nextEdgeNum: 1,
+          nextFaceNum: 2,
+        },
+        material: {
+          color: "#ffffff",
+          roughness: 0.5,
+          metalness: 0,
+        },
+        modifiers: [],
+      };
+      const { container } = render(
+        <Viewport3D
+          {...createViewportProps({
+            workMode: "edit",
+            editSelectionMode: "face",
+            selectedObject,
+            selectedObjectId: selectedObject.id,
+            selectedComponentIds: new Set(["face-1"]),
+            onStartOperator,
+            onConvertNgonToQuads,
+          })}
+        />,
+      );
+      const viewport = container.querySelector("main > div > div");
+      expect(viewport).not.toBeNull();
+
+      fireEvent.contextMenu(viewport as HTMLElement, {
+        clientX: 120,
+        clientY: 90,
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Subdividir selección" }),
+      );
+      expect(onStartOperator).toHaveBeenCalledWith("subdivide");
+
+      fireEvent.contextMenu(viewport as HTMLElement, {
+        clientX: 120,
+        clientY: 90,
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Convertir Ngon a Quads" }),
+      );
+      expect(onConvertNgonToQuads).toHaveBeenCalledOnce();
+    });
+
     it("opens the Loop Tools menu on right-click in edit mode and selects the hit edge loop", () => {
       const onSelectEdgeTopology = vi.fn();
       const { container } = render(

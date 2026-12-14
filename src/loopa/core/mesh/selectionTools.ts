@@ -1,4 +1,11 @@
-import { EditableMesh, MeshVertex, Vec3 } from './EditableMesh';
+import {
+  canonicalEdgeKey,
+  EditableMesh,
+  MeshFace,
+  MeshVertex,
+  Vec2,
+  Vec3,
+} from './EditableMesh';
 import { EditSelectionMode } from './operations';
 
 export type SelectionTool = 'circle' | 'flatten' | 'smooth';
@@ -12,6 +19,135 @@ export interface SelectionToolResult {
   mesh: EditableMesh;
   nextSelectedIds: Set<string>;
   error?: string;
+}
+
+function getFaceUVs(mesh: EditableMesh, face: MeshFace): Vec2[] | null {
+  if (face.uvs?.length === face.vertexIds.length) {
+    return face.uvs.map((uv) => [...uv] as Vec2);
+  }
+  const uvs: Vec2[] = [];
+  for (const vertexId of face.vertexIds) {
+    const uv = mesh.getVertex(vertexId)?.uv;
+    if (!uv) return null;
+    uvs.push([...uv] as Vec2);
+  }
+  return uvs;
+}
+
+function averageUV(uvs: Vec2[]): Vec2 {
+  const total: Vec2 = [0, 0];
+  for (const uv of uvs) {
+    total[0] += uv[0] / uvs.length;
+    total[1] += uv[1] / uvs.length;
+  }
+  return total;
+}
+
+export function convertNgonToQuads(
+  mesh: EditableMesh,
+  selectedIds: Set<string>,
+): SelectionToolResult {
+  const nextSelectedIds = new Set<string>();
+  const selectedNgons = mesh.faces.filter(
+    (face) =>
+      selectedIds.has(face.id) &&
+      face.vertexIds.length > 4 &&
+      !face.hidden,
+  );
+
+  if (selectedNgons.length === 0) {
+    return {
+      mesh,
+      nextSelectedIds,
+      error: 'Selecciona al menos un Ngon para convertirlo a Quads',
+    };
+  }
+
+  const midpointByEdge = new Map<string, MeshVertex>();
+  const faceIdsToDelete = new Set<string>();
+
+  for (const face of selectedNgons) {
+    const vertexIds = face.vertexIds;
+    const faceUVs = getFaceUVs(mesh, face);
+    const centerPosition = mesh.computeFaceCenter(face);
+    const centerVertex = mesh.addVertex(...centerPosition);
+    const centerUV = faceUVs ? averageUV(faceUVs) : null;
+    if (centerUV) centerVertex.uv = centerUV;
+
+    const midpoints: MeshVertex[] = [];
+    const midpointUVs: Vec2[] = [];
+    for (let index = 0; index < vertexIds.length; index++) {
+      const startId = vertexIds[index];
+      const endId = vertexIds[(index + 1) % vertexIds.length];
+      const edgeKey = canonicalEdgeKey(startId, endId);
+      let midpoint = midpointByEdge.get(edgeKey);
+      if (!midpoint) {
+        const start = mesh.getVertex(startId);
+        const end = mesh.getVertex(endId);
+        if (!start || !end) continue;
+        midpoint = mesh.addVertex(
+          (start.position[0] + end.position[0]) * 0.5,
+          (start.position[1] + end.position[1]) * 0.5,
+          (start.position[2] + end.position[2]) * 0.5,
+        );
+        if (faceUVs) {
+          midpoint.uv = [
+            (faceUVs[index][0] + faceUVs[(index + 1) % faceUVs.length][0]) * 0.5,
+            (faceUVs[index][1] + faceUVs[(index + 1) % faceUVs.length][1]) * 0.5,
+          ];
+        }
+        midpointByEdge.set(edgeKey, midpoint);
+      }
+      midpoints.push(midpoint);
+      if (faceUVs) {
+        midpointUVs.push([
+          (faceUVs[index][0] + faceUVs[(index + 1) % faceUVs.length][0]) * 0.5,
+          (faceUVs[index][1] + faceUVs[(index + 1) % faceUVs.length][1]) * 0.5,
+        ]);
+      }
+    }
+
+    if (midpoints.length !== vertexIds.length) {
+      continue;
+    }
+
+    for (let index = 0; index < vertexIds.length; index++) {
+      const nextIndex = (index + 1) % vertexIds.length;
+      const quad = mesh.addFace(
+        [
+          vertexIds[index],
+          midpoints[index].id,
+          centerVertex.id,
+          midpoints[(index + vertexIds.length - 1) % vertexIds.length].id,
+        ],
+        face.materialId,
+      );
+      if (!quad) continue;
+      if (faceUVs) {
+        quad.uvs = [
+          [...faceUVs[index]] as Vec2,
+          [...midpointUVs[index]] as Vec2,
+          [...centerUV!] as Vec2,
+          [...midpointUVs[(index + vertexIds.length - 1) % vertexIds.length]] as Vec2,
+        ];
+      }
+      nextSelectedIds.add(quad.id);
+    }
+    faceIdsToDelete.add(face.id);
+  }
+
+  mesh.deleteFaces(faceIdsToDelete);
+  mesh.clearCustomNormals();
+  mesh.rebuildIndices();
+
+  if (nextSelectedIds.size === 0) {
+    return {
+      mesh,
+      nextSelectedIds,
+      error: 'No se pudo convertir el Ngon seleccionado a Quads',
+    };
+  }
+  return { mesh, nextSelectedIds };
 }
 
 function getSelectedVertices(

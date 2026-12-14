@@ -58,6 +58,12 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const completedIds = academyProgress?.completedTutorialIds ?? [];
+  const principianteCount = ACADEMY_TUTORIALS.filter(
+    (tutorial) => tutorial.difficulty === 'principiante',
+  ).length;
+  const basicoCount = ACADEMY_TUTORIALS.filter(
+    (tutorial) => tutorial.difficulty === 'basico',
+  ).length;
   const userLevel = useMemo(
     () => computeAcademyUserLevel(completedIds.length, ACADEMY_TUTORIALS.length),
     [completedIds.length],
@@ -303,7 +309,7 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
                       : 'border-transparent text-[#8c95a6] hover:text-white'
                   }`}
                 >
-                  Principiante (5)
+                  Principiante ({principianteCount})
                 </button>
                 <button
                   type="button"
@@ -315,7 +321,7 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
                       : 'border-transparent text-[#8c95a6] hover:text-white'
                   }`}
                 >
-                  Básico (5)
+                  Básico ({basicoCount})
                 </button>
               </div>
               <span className="hidden sm:inline text-[11px] text-[#7c8596]">

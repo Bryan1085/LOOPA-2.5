@@ -3,6 +3,7 @@ import type { EdgeSelectionTool, EditSelectionSubMode } from '../core/mesh/advan
 import type {
   GeometryOriginType,
   AxisConstraint,
+  LightData,
   MoveSubMode,
   ModifierSlot,
   ModifierType,
@@ -95,6 +96,7 @@ export interface CompanionObjectSummary {
   geometryOrigin?: GeometryOriginType;
   isProcedural: boolean;
   geometryVersion?: number;
+  light?: LightData;
   previewPositions?: number[];
   previewNormals?: number[];
   previewUvs?: number[];
