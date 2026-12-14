@@ -6,6 +6,7 @@ import { GoogleGenAI } from '@google/genai';
 import { createCompanionBridgeServer } from './src/loopa/companion/bridgeServer.ts';
 import { createProjectSyncServer } from './src/loopa/cloud-sync/projectSyncServer.ts';
 import { createNodeAssistantRouter } from './src/loopa/core/nodes/assistantRouter.ts';
+import { createGeometryAiRouter } from './src/loopa/core/code/geometryAiRouter.ts';
 
 function getAiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -46,6 +47,7 @@ export async function createLoopaServer(): Promise<ReturnType<typeof createHttpS
   app.use('/api/project-sync', projectSync.router);
   app.use(express.json({ limit: '1mb' }));
   app.use('/api/nodes/assistant', createNodeAssistantRouter());
+  app.use('/api/ai/generate-geometry', createGeometryAiRouter());
 
   app.get('/healthz', (_req, res) => {
     res.status(200).json({ ok: true });

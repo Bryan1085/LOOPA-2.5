@@ -71,11 +71,11 @@ export const MouseEmulationBar: React.FC<MouseEmulationBarProps> = ({
   hasOperatorSession = false,
   hasModalTransform = false,
 }) => {
-  const bottomClass = hasOperatorSession
-    ? 'bottom-28'
+  const bottomStyle = hasOperatorSession
+    ? { bottom: 'calc(7rem + env(safe-area-inset-bottom, 0px))' }
     : hasModalTransform
-      ? 'bottom-16 sm:bottom-3'
-      : 'bottom-3';
+      ? { bottom: 'calc(4rem + env(safe-area-inset-bottom, 0px))' }
+      : { bottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' };
 
   return (
     <div
@@ -89,7 +89,8 @@ export const MouseEmulationBar: React.FC<MouseEmulationBarProps> = ({
           e.preventDefault();
           e.stopPropagation();
         }}
-        className={`pointer-events-auto absolute left-3 ${bottomClass} flex items-center gap-1 rounded-lg border border-[#2f3542] bg-[#161920]/92 p-1 shadow-lg backdrop-blur-sm transition-[bottom] duration-150`}
+        style={bottomStyle}
+        className="pointer-events-auto absolute left-3 flex items-center gap-1 rounded-lg border border-[#2f3542] bg-[#161920]/92 p-1 shadow-lg backdrop-blur-sm transition-[bottom] duration-150"
       >
         <button
           type="button"

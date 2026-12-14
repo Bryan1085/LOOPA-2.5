@@ -102,7 +102,8 @@ export const MaterialWorkspace: React.FC<MaterialWorkspaceProps> = ({
       {reserveTopLeftCorner && (
         <div
           aria-hidden="true"
-          className="h-12 shrink-0 border-b border-[#272b34] bg-[#16181d]"
+          style={{ height: 'calc(3.5rem + env(safe-area-inset-top, 0px))' }}
+          className="h-14 shrink-0 border-b border-[#272b34] bg-[#16181d]"
         />
       )}
 

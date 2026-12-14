@@ -97,4 +97,21 @@ describe('WorkspaceQuickControls', () => {
     fireEvent.click(screen.getByTestId('component-mode-edge'));
     expect(onChangeEditSelectionMode).toHaveBeenCalledWith('edge');
   });
+
+  it('positions quick controls below the lowered BARHOME offset', () => {
+    render(
+      <WorkspaceQuickControls
+        activeAppId="modeler"
+        toolbarMode="expanded"
+        toolbarControlsId="modeler-toolbar"
+        workMode="object"
+        canEdit
+        onToggleToolbar={vi.fn()}
+        onToggleWorkMode={vi.fn()}
+      />,
+    );
+
+    const row = screen.getByTestId('workspace-quick-controls');
+    expect(row.style.top).toBe('calc(62px + env(safe-area-inset-top, 0px))');
+  });
 });

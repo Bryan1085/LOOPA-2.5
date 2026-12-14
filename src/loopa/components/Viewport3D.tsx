@@ -386,7 +386,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       left: number;
       alignRightMenu: boolean;
     }>(() => ({
-      top: reserveTopLeftCorner ? 54 : 12,
+      top: reserveTopLeftCorner ? 62 : 12,
       left: reserveTopLeftCorner || reserveTopLeftWrench ? 196 : 12,
       alignRightMenu: false,
     }));
@@ -397,7 +397,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
 
     const updateTopLeftHudPlacement = useCallback(() => {
       const vpEl = viewportContainerRef.current;
-      const fallbackTop = reserveTopLeftCorner ? 54 : 12;
+      const fallbackTop = reserveTopLeftCorner ? 62 : 12;
       const fallbackLeft =
         reserveTopLeftCorner || reserveTopLeftWrench ? 196 : 12;
 
@@ -1705,11 +1705,14 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         {modalTransform && !operatorSession && (
           <div
             data-testid="modal-transform-bar"
-            style={{ touchAction: 'none' }}
+            style={{
+              touchAction: 'none',
+              bottom: 'calc(1rem + env(safe-area-inset-bottom, 0px))',
+            }}
             onPointerDown={(e) => e.stopPropagation()}
             onPointerMove={(e) => e.stopPropagation()}
             onPointerUp={(e) => e.stopPropagation()}
-            className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 rounded-xl bg-[#181a1f]/95 border shadow-[0_10px_28px_rgba(0,0,0,0.45)] flex flex-wrap items-center justify-center gap-2 max-w-[94vw] ${
+            className={`absolute left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 rounded-xl bg-[#181a1f]/95 border shadow-[0_10px_28px_rgba(0,0,0,0.45)] flex flex-wrap items-center justify-center gap-2 max-w-[94vw] ${
               modalTransform.mode === 'move'
                 ? 'border-[#5ecd6e]/80'
                 : modalTransform.mode === 'rotate'
@@ -1827,13 +1830,14 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         {/* Transient Action Feedback Toast */}
         {toastMessage && (
           <div
-            className={`absolute ${
-              operatorSession
-                ? 'bottom-28'
+            style={{
+              bottom: operatorSession
+                ? 'calc(7rem + env(safe-area-inset-bottom, 0px))'
                 : modalTransform
-                  ? 'bottom-16'
-                  : 'bottom-4'
-            } left-1/2 -translate-x-1/2 z-20 px-3.5 py-2 rounded-md bg-[#181a1f] border border-[#3a3f4b] text-xs font-medium text-[#f3f4f6] shadow-lg pointer-events-none`}
+                  ? 'calc(4rem + env(safe-area-inset-bottom, 0px))'
+                  : 'calc(1rem + env(safe-area-inset-bottom, 0px))',
+            }}
+            className="absolute left-1/2 -translate-x-1/2 z-20 px-3.5 py-2 rounded-md bg-[#181a1f] border border-[#3a3f4b] text-xs font-medium text-[#f3f4f6] shadow-lg pointer-events-none"
           >
             {toastMessage}
           </div>

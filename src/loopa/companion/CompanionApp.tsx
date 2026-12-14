@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Code2,
   Compass,
   Copy,
   Eye,
@@ -122,6 +123,13 @@ const COMPANION_APP_PRESENTATIONS: Record<
     remoteToolsMessage:
       'Cambia el modo de interacción del editor de nodos principal.',
   },
+  code: {
+    shortLabel: 'Code',
+    Icon: Code2,
+    panels: ['viewer', 'liner'],
+    remoteToolsMessage:
+      'Visualiza la escena y los objetos generados desde LOOPA Code.',
+  },
 };
 
 const COMPANION_LAYOUT_STORAGE_KEY = 'loopa_companion_visible_panels_v2';
@@ -131,6 +139,7 @@ const DEFAULT_VISIBLE_PANELS_BY_APP: Record<LoopaAppId, CompanionPanel[]> = {
   uvs: ['viewer', 'liner'],
   materials: ['viewer', 'liner'],
   nodes: ['viewer', 'liner'],
+  code: ['viewer', 'liner'],
 };
 
 function loadVisiblePanelsByApp(): Record<LoopaAppId, CompanionPanel[]> {
@@ -682,7 +691,7 @@ export default function CompanionApp() {
     return (
       <div
         data-testid="companion-connecting-screen"
-        className="min-h-screen bg-[#111317] text-[#e4e6eb] flex flex-col items-center justify-center p-4"
+        className="min-h-full bg-[#111317] text-[#e4e6eb] flex flex-col items-center justify-center p-4"
         role="status"
         aria-live="polite"
       >
@@ -707,7 +716,7 @@ export default function CompanionApp() {
     return (
       <div
         data-testid="companion-pairing-screen"
-        className="min-h-screen bg-[#111317] text-[#e4e6eb] flex flex-col items-center justify-center p-4"
+        className="min-h-full bg-[#111317] text-[#e4e6eb] flex flex-col items-center justify-center p-4"
       >
         <div className="w-full max-w-md rounded-2xl bg-[#181a1f] border border-[#2d323d] shadow-2xl p-5 space-y-5">
           <div className="flex items-center justify-between gap-3">
@@ -866,7 +875,7 @@ export default function CompanionApp() {
   return (
     <div
       data-testid="companion-workspace"
-      className="h-[100dvh] bg-[#111317] text-[#e4e6eb] flex flex-col overflow-hidden select-none"
+      className="fixed inset-0 bg-[#111317] text-[#e4e6eb] flex flex-col overflow-hidden select-none"
     >
       <header className="shrink-0 bg-[#181a1f] border-b border-[#2b2e36] px-3 py-2 pt-[calc(0.5rem+env(safe-area-inset-top))] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">

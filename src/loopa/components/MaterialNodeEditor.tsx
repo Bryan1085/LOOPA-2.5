@@ -3799,7 +3799,7 @@ export const MaterialNodeEditor: React.FC<MaterialNodeEditorProps> = ({
       splitContext.reserveTopLeftWrench,
   );
   const toolbarPositionClass = reserveCorner
-    ? "top-[98px] left-2 right-2 sm:top-2 sm:left-[196px]"
+    ? "top-[106px] left-2 right-2 sm:top-2 sm:left-[196px]"
     : reserveWrench
       ? "top-[50px] left-2 right-2 sm:top-2 sm:left-[196px]"
       : "top-2 left-2 right-2";

@@ -44,6 +44,7 @@ interface LoopaEcosystemLandingProps {
   onOpenMaterials: () => void;
   onOpenUVs: () => void;
   onOpenNodes: () => void;
+  onOpenCode: () => void;
   onOpenTimelapse: (proj: ProjectSummary) => void;
   onNotify: (msg: string) => void;
 }
@@ -94,6 +95,7 @@ export function LoopaEcosystemLanding({
   onOpenMaterials,
   onOpenUVs,
   onOpenNodes,
+  onOpenCode,
   onOpenTimelapse,
 }: LoopaEcosystemLandingProps) {
   const [selectedTab, setSelectedTab] = useState<'gallery' | 'ecosystem'>('gallery');
@@ -122,6 +124,7 @@ export function LoopaEcosystemLanding({
     uvs: onOpenUVs,
     materials: onOpenMaterials,
     nodes: onOpenNodes,
+    code: onOpenCode,
   };
 
   const commitRename = (id: string) => {
@@ -455,14 +458,14 @@ export function LoopaEcosystemLanding({
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 border border-primary/30 text-primary text-xs font-semibold">
                 <Cpu className="w-3.5 h-3.5" /> LOOPA Core
               </div>
-              <h2 className="mt-3 text-2xl sm:text-3xl font-extrabold tracking-tight">Cinco aplicaciones, un mismo proyecto</h2>
+              <h2 className="mt-3 text-2xl sm:text-3xl font-extrabold tracking-tight">Seis aplicaciones, un mismo proyecto</h2>
               <p className="mt-2 text-sm text-muted-foreground max-w-2xl">
                 Cada aplicación trabaja solo sobre sus datos. Usa «Compartir con LOOPA Ecosystem» para pasar el proyecto
                 abierto de una a otra sin crear copias.
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
               {LOOPA_APP_ORDER.map((id) => {
                 const app = LOOPA_APPS[id];
                 return (

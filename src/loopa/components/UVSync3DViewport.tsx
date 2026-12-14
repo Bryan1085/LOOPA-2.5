@@ -700,7 +700,7 @@ export const UVSync3DViewport = forwardRef<
       const h = Math.max(1, container.clientHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      renderer.setSize(w, h, false);
       composer.setSize(w, h);
       ctx.renderDirty = true;
     });

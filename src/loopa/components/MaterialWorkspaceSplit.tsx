@@ -96,7 +96,7 @@ export const MaterialWorkspaceSplit: React.FC<MaterialWorkspaceSplitProps> = ({
 
   const fallbackButtonPositionClass =
     reserveTopLeftCorner && reserveTopLeftWrench
-      ? "top-[98px] left-14 sm:top-2 sm:left-[196px]"
+      ? "top-[106px] left-14 sm:top-2 sm:left-[196px]"
       : reserveTopLeftWrench
         ? "top-[50px] left-14 sm:top-2 sm:left-[196px]"
         : "top-3 left-3";

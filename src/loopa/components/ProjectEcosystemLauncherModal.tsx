@@ -10,6 +10,7 @@ import {
   Grid3X3,
   Palette,
   Workflow,
+  Code2,
   X,
   ArrowRight,
   ShieldCheck,
@@ -212,6 +213,37 @@ export function ProjectEcosystemLauncherModal({
               </div>
               <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-cyan-400 font-semibold">
                 <span>Abrir Nodes</span>
+                <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+              </div>
+            </button>
+
+            {/* LOOPA Code */}
+            <button
+              type="button"
+              data-testid="launcher-app-code"
+              onClick={() => {
+                onLaunchApp('code');
+                onClose();
+              }}
+              className="group bg-[#181b25] hover:bg-[#1f2430] border border-blue-500/30 hover:border-blue-500/70 rounded-xl p-4 text-left flex flex-col justify-between transition-all shadow-lg relative overflow-hidden"
+            >
+              <div className="absolute top-0 right-0 w-24 h-24 bg-blue-500/5 rounded-full blur-xl"></div>
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <div className="w-10 h-10 rounded-lg bg-blue-500/20 flex items-center justify-center text-blue-400 group-hover:scale-110 transition-transform">
+                    <Code2 className="w-5 h-5" />
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                    Código, JSON e IA
+                  </span>
+                </div>
+                <h3 className="text-sm font-bold text-white mb-1 group-hover:text-blue-300 transition-colors">LOOPA Code</h3>
+                <p className="text-xs text-white/50 leading-relaxed">
+                  Editor de código y JSON 3D con vista previa en el visor e IA generadora de geometría.
+                </p>
+              </div>
+              <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-xs text-blue-400 font-semibold">
+                <span>Abrir Code</span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </div>
             </button>

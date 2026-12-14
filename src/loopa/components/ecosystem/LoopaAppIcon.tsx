@@ -1,4 +1,4 @@
-import { Box, Grid3X3, Palette, Sparkles, Workflow } from 'lucide-react';
+import { Box, Code2, Grid3X3, Palette, Sparkles, Workflow } from 'lucide-react';
 import type { LoopaAppId } from '../../core/ecosystem/types';
 
 /** Static class names per app so Tailwind can see them. */
@@ -36,9 +36,15 @@ export const APP_ACCENT: Record<
     border: 'border-app-nodes/35',
     hoverBorder: 'hover:border-app-nodes/70',
   },
+  code: {
+    text: 'text-app-code',
+    bg: 'bg-app-code/15',
+    border: 'border-app-code/35',
+    hoverBorder: 'hover:border-app-code/70',
+  },
 };
 
-const ICONS: Record<LoopaAppId, any> = { modeler: Box, sculpt: Sparkles, uvs: Grid3X3, materials: Palette, nodes: Workflow };
+const ICONS: Record<LoopaAppId, any> = { modeler: Box, sculpt: Sparkles, uvs: Grid3X3, materials: Palette, nodes: Workflow, code: Code2 };
 
 export function LoopaAppIcon({
   appId,

@@ -4,6 +4,7 @@ import { emitAcademyAction } from '../core/academy/actionBus';
 import { ModelerCoreAdapter } from '../core/adapters/modelerCoreAdapter';
 import { verifyLoopaCoreSession } from '../core/coreVerify';
 import { parseModelSpecJson } from '../core/io/modelSpec';
+import type { CodeGeneratedPart } from '../core/code/codeGeometryTypes';
 import { EditableMesh, Vec3 } from '../core/mesh/EditableMesh';
 import {
   applyObjectTransformToMesh,
@@ -2033,6 +2034,135 @@ export function useModelerStore() {
       }
     },
     [addPrimitive],
+  );
+
+  const commitCodeGeneratedObjects = useCallback(
+    (parts: CodeGeneratedPart[], groupName?: string): string[] => {
+      if (parts.length === 0) return [];
+      pushHistory(makeSnapshot());
+
+      const baseColId = activeScene.activeCollectionId;
+      let nextProject = project;
+      let destCollectionId = baseColId;
+      const cleanGroupName = groupName?.trim() || 'Geometría LOOPA Code';
+
+      if (parts.length > 1) {
+        const colRes = addCollectionToScene(
+          nextProject,
+          activeScene.id,
+          cleanGroupName,
+          baseColId,
+        );
+        nextProject = colRes.project;
+        if (colRes.collection) {
+          destCollectionId = colRes.collection.id;
+        }
+      }
+
+      let nextMaterials = [...projectMaterials];
+      const fallbackMat = nextMaterials[0];
+      const reusedMatCache = new Map<string, MaterialAsset>();
+      for (const m of nextMaterials) {
+        reusedMatCache.set(
+          `${m.baseColor.toLowerCase()}|${m.roughness}|${m.metallic}`,
+          m,
+        );
+      }
+
+      const newObjects: SceneObjectData[] = parts.map((part) => {
+        let assignedMat = fallbackMat;
+        if (
+          part.color ||
+          part.roughness !== undefined ||
+          part.metalness !== undefined
+        ) {
+          const baseColor = (part.color ?? fallbackMat.baseColor).toLowerCase();
+          const roughness = part.roughness ?? fallbackMat.roughness;
+          const metallic = part.metalness ?? fallbackMat.metallic;
+          const matKey = `${baseColor}|${roughness}|${metallic}`;
+          const existing = reusedMatCache.get(matKey);
+          if (existing) {
+            assignedMat = existing;
+          } else {
+            const created = createMaterialAsset({
+              name: `${part.name} Mat`,
+              baseColor,
+              roughness,
+              metallic,
+            });
+            nextMaterials = [...nextMaterials, created];
+            reusedMatCache.set(matKey, created);
+            assignedMat = created;
+          }
+        }
+
+        const mesh = EditableMesh.fromJSON(part.mesh);
+        mesh.rebuildIndices();
+
+        return {
+          id: generateId('obj'),
+          name: part.name,
+          objectType: 'mesh',
+          primitiveType: 'custom',
+          collectionId: destCollectionId,
+          visible: true,
+          locked: false,
+          transform: {
+            position: [...part.transform.position] as Vec3,
+            rotation: [...part.transform.rotation] as Vec3,
+            scale: [...part.transform.scale] as Vec3,
+          },
+          mesh: mesh.toJSON(),
+          materialId: assignedMat.id,
+          material: toMaterialSlot(assignedMat),
+          shading: part.shading ?? 'flat',
+          modifiers: [],
+        };
+      });
+
+      nextProject = {
+        ...updateActiveScene(nextProject, (scene) => ({
+          ...scene,
+          collections: scene.collections.map((c) =>
+            c.id === destCollectionId || c.id === baseColId
+              ? { ...c, expanded: true }
+              : c,
+          ),
+          objects: [...scene.objects, ...newObjects],
+        })),
+        materials: nextMaterials,
+      };
+
+      markTimelapseOp('add_primitive', `Generar geometría (${cleanGroupName})`);
+      setProject(nextProject);
+      setOperatorSession(null);
+      setSingleSelectedObject(newObjects[0].id);
+      setSelectedObjectIds(new Set(newObjects.map((o) => o.id)));
+      setWorkMode('object');
+      releaseScreenModifiers();
+      setSelectedComponentIds(new Set());
+      setHasUnsavedChanges(true);
+      setMeshRevision((r) => r + 1);
+
+      showToast(
+        newObjects.length > 1
+          ? `${newObjects.length} objetos convertidos a geometría 3D real`
+          : `"${newObjects[0].name}" convertido a geometría 3D real`,
+      );
+      return newObjects.map((o) => o.id);
+    },
+    [
+      activeScene.activeCollectionId,
+      activeScene.id,
+      makeSnapshot,
+      markTimelapseOp,
+      project,
+      projectMaterials,
+      pushHistory,
+      releaseScreenModifiers,
+      setSingleSelectedObject,
+      showToast,
+    ],
   );
 
   const selectObject = useCallback(
@@ -9594,6 +9724,7 @@ export function useModelerStore() {
     importNativeProject,
     addPrimitive,
     importModelSpec,
+    commitCodeGeneratedObjects,
     addLightObject,
     updateLightProps,
     selectObject,

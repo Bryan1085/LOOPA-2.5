@@ -75,6 +75,7 @@
   --color-app-uvs: var(--app-uvs);
   --color-app-materials: var(--app-materials);
   --color-app-nodes: var(--app-nodes);
+  --color-app-code: var(--app-code);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --color-surface: var(--surface);
@@ -129,6 +130,7 @@
   --app-uvs: oklch(0.74 0.13 230);
   --app-materials: oklch(0.8 0.15 75);
   --app-nodes: oklch(0.75 0.17 195);
+  --app-code: oklch(0.76 0.14 250);
   --warning: oklch(0.8 0.15 75);
   --warning-foreground: oklch(0.2 0.03 75);
   --scrollbar-thumb: oklch(0.34 0.012 268);
@@ -145,6 +147,8 @@
   #root {
     width: 100%;
     height: 100%;
+    height: 100dvh;
+    min-height: 100dvh;
     margin: 0;
     padding: 0;
     overflow: hidden;

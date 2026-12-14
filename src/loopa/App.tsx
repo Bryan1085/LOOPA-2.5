@@ -27,6 +27,8 @@ import { MaterialNodeViewport } from './components/MaterialNodeViewport';
 import { MaterialWorkspaceSplit } from './components/MaterialWorkspaceSplit';
 import { NodeWorkspace } from './components/NodeWorkspace';
 import { NodeWorkspaceSplit } from './components/NodeWorkspaceSplit';
+import { CodeWorkspace } from './components/CodeWorkspace';
+import { CodeWorkspaceSplit } from './components/CodeWorkspaceSplit';
 import type {
   NodeEditorCanvasHandle,
   NodeEditorInteractionMode,
@@ -93,6 +95,7 @@ import {
   saveToolbarLayoutPreferences,
 } from './core/project/storage';
 import {
+  MaterialAsset,
   ObjectTransform,
   ObjectTransformChange,
   ProjectData,
@@ -104,6 +107,11 @@ import {
   ViewportDisplayMode,
   WorkMode,
 } from './core/project/types';
+import type {
+  CodeEditorLanguage,
+  CodeEvaluationResult,
+} from './core/code/codeGeometryTypes';
+import { getDefaultTemplateForLanguage } from './core/code/codeTemplates';
 import { getAppDocumentTitle } from './config/brand';
 import { DEMO_MODE } from './config/demo';
 import { EMPTY_MODIFIER_STATE } from './engine/TouchGestureManager';
@@ -278,6 +286,13 @@ export default function App() {
   const [nodeSelectionCount, setNodeSelectionCount] = useState(0);
   const [sculptSecondViewportVisible, setSculptSecondViewportVisible] =
     useState(true);
+  const [codeLanguage, setCodeLanguage] = useState<CodeEditorLanguage>('json');
+  const [codeSource, setCodeSource] = useState<string>(
+    () => getDefaultTemplateForLanguage('json').code,
+  );
+  const [codeEvaluation, setCodeEvaluation] =
+    useState<CodeEvaluationResult | null>(null);
+  const [codePreviewVisible, setCodePreviewVisible] = useState(true);
   const viewportRef = useRef<Viewport3DHandle | null>(null);
   const secondaryViewportRef = useRef<Viewport3DHandle | null>(null);
   const nodeWorkspaceRef = useRef<NodeEditorCanvasHandle | null>(null);
@@ -336,7 +351,7 @@ export default function App() {
   activeViewRef.current = activeView;
   const captureVisibleThumbnail = useCallback((): string | null => {
     const view = activeViewRef.current;
-    if (view !== 'layout' && view !== 'materials' && view !== 'nodes') return null;
+    if (view !== 'layout' && view !== 'materials' && view !== 'nodes' && view !== 'code') return null;
     return viewportRef.current?.captureThumbnail() ?? null;
   }, []);
 
@@ -1122,6 +1137,7 @@ export default function App() {
     if (activeView === 'uv_editing') return 'uvs';
     if (activeView === 'materials') return 'materials';
     if (activeView === 'nodes') return 'nodes';
+    if (activeView === 'code') return 'code';
     if (activeView === 'layout') {
       return store.workMode === 'sculpt' ? 'sculpt' : modelingAppId;
     }
@@ -2097,7 +2113,8 @@ export default function App() {
           activeView === 'uv_editing' &&
           (nextWorkspace === 'layout' ||
             nextWorkspace === 'materials' ||
-            nextWorkspace === 'nodes') &&
+            nextWorkspace === 'nodes' ||
+            nextWorkspace === 'code') &&
           preUvWorkModeRef.current === 'object' &&
           store.workMode === 'edit'
         ) {
@@ -2145,6 +2162,15 @@ export default function App() {
       } else if (appId === 'nodes') {
         const comingFromGallery = activeView === 'gallery';
         handleChangeWorkspace('nodes');
+        if (comingFromGallery) {
+          window.requestAnimationFrame(() => {
+            viewportRef.current?.resetCamera();
+          });
+        }
+      } else if (appId === 'code') {
+        const comingFromGallery = activeView === 'gallery';
+        setCodePreviewVisible(true);
+        handleChangeWorkspace('code');
         if (comingFromGallery) {
           window.requestAnimationFrame(() => {
             viewportRef.current?.resetCamera();
@@ -2495,7 +2521,8 @@ export default function App() {
         !altHeld &&
         (activeView === 'layout' ||
           activeView === 'materials' ||
-          activeView === 'nodes')
+          activeView === 'nodes' ||
+          activeView === 'code')
       ) {
         const cameraPreset =
           e.key === '1'
@@ -2994,7 +3021,81 @@ export default function App() {
   const isViewportVisible =
     activeView === 'layout' ||
     activeView === 'materials' ||
-    activeView === 'nodes';
+    activeView === 'nodes' ||
+    activeView === 'code';
+
+  const codePreviewBundle = useMemo(() => {
+    if (
+      activeView !== 'code' ||
+      !codePreviewVisible ||
+      !codeEvaluation ||
+      !codeEvaluation.ok ||
+      codeEvaluation.parts.length === 0
+    ) {
+      return {
+        objects: store.renderedObjects,
+        materials: store.materials,
+        revisionOffset: 0,
+      };
+    }
+
+    const extraMaterials: MaterialAsset[] = [];
+    const matMap = new Map<string, MaterialAsset>();
+    const defaultMat = store.materials[0];
+    const previewObjects: SceneObjectData[] = codeEvaluation.parts.map(
+      (part, index) => {
+        const baseColor = (part.color ?? '#60a5fa').toLowerCase();
+        const roughness = part.roughness ?? 0.45;
+        const metallic = part.metalness ?? 0.1;
+        const matKey = `${baseColor}|${roughness}|${metallic}`;
+        let previewMat = matMap.get(matKey);
+        if (!previewMat) {
+          previewMat = {
+            id: `__code_preview_mat_${matMap.size + 1}`,
+            name: `Preview ${baseColor}`,
+            baseColor,
+            roughness,
+            metallic,
+          };
+          matMap.set(matKey, previewMat);
+          extraMaterials.push(previewMat);
+        }
+
+        return {
+          id: `__code_preview_obj_${index}_${part.id}`,
+          name: `[Vista previa] ${part.name}`,
+          objectType: 'mesh',
+          primitiveType: 'custom',
+          collectionId: store.activeCollectionId,
+          visible: true,
+          locked: true,
+          transform: part.transform,
+          mesh: part.mesh,
+          materialId: previewMat?.id ?? defaultMat.id,
+          material: {
+            color: baseColor,
+            roughness,
+            metalness: metallic,
+          },
+          shading: part.shading ?? 'flat',
+          modifiers: [],
+        };
+      },
+    );
+
+    return {
+      objects: [...store.renderedObjects, ...previewObjects],
+      materials: [...store.materials, ...extraMaterials],
+      revisionOffset: codeEvaluation.stats.vertexCount + codeEvaluation.parts.length,
+    };
+  }, [
+    activeView,
+    codeEvaluation,
+    codePreviewVisible,
+    store.activeCollectionId,
+    store.materials,
+    store.renderedObjects,
+  ]);
 
   const combinedEffectiveModifiers = useMemo<TouchModifierState>(
     () =>
@@ -3132,7 +3233,7 @@ export default function App() {
   );
 
   return (
-    <div className="w-screen h-screen flex flex-col bg-[#18191c] text-[#e4e6eb] overflow-hidden select-none">
+    <div className="fixed inset-0 flex flex-col bg-[#18191c] text-[#e4e6eb] overflow-hidden select-none">
       {/* Hidden Safari iPad-compatible file pickers (invoked synchronously inside menu clicks) */}
       <input
         ref={externalImportInputRef}
@@ -3277,6 +3378,7 @@ export default function App() {
 
       {activeView !== 'gallery' &&
         activeView !== 'timelapse' &&
+        activeView !== 'code' &&
         activeAppId && (
           <WorkspaceQuickControls
             activeAppId={activeAppId}
@@ -3602,6 +3704,33 @@ export default function App() {
             />
           }
         >
+        <CodeWorkspaceSplit
+          enabled={activeView === 'code'}
+          reserveTopLeftCorner={!toolbarPrefs.barhomeVisible}
+          reserveTopLeftWrench={false}
+          editor={
+            <CodeWorkspace
+              language={codeLanguage}
+              code={codeSource}
+              evaluation={codeEvaluation}
+              onChangeLanguage={setCodeLanguage}
+              onChangeCode={(nextCode) => {
+                setCodeSource(nextCode);
+                setCodePreviewVisible(true);
+              }}
+              onEvaluationChange={setCodeEvaluation}
+              onCommitGeometry={(result) => {
+                store.commitCodeGeneratedObjects(result.parts, result.title);
+                setCodePreviewVisible(false);
+              }}
+              onClearPreview={() => {
+                setCodePreviewVisible(false);
+                store.showToast('Vista previa temporal oculta');
+              }}
+              onNotify={store.showToast}
+            />
+          }
+        >
         <SculptDualViewportSplit
           enabled={activeView === 'layout' && store.workMode === 'sculpt'}
           secondVisible={sculptSecondViewportVisible}
@@ -3764,9 +3893,11 @@ export default function App() {
           viewportLabel={
             activeView === 'nodes'
               ? 'Mundo 3D'
-              : activeView === 'layout' && store.workMode === 'sculpt'
-                ? 'Visor 1'
-                : undefined
+              : activeView === 'code'
+                ? 'Vista Previa 3D'
+                : activeView === 'layout' && store.workMode === 'sculpt'
+                  ? 'Visor 1'
+                  : undefined
           }
           reserveTopLeftCorner={!toolbarPrefs.barhomeVisible}
           reserveTopLeftWrench={
@@ -3774,10 +3905,10 @@ export default function App() {
             toolbarPrefs.leftToolbarMode === 'hidden'
           }
           allowModifierComboMenus={
-            activeView !== 'materials' && activeView !== 'nodes'
+            activeView !== 'materials' && activeView !== 'nodes' && activeView !== 'code'
           }
-          objects={store.renderedObjects}
-          materials={store.materials}
+          objects={codePreviewBundle.objects}
+          materials={codePreviewBundle.materials}
           selectedObject={store.selectedObject}
           selectedObjectId={store.selectedObjectId}
           selectedObjectIds={store.selectedObjectIds}
@@ -3791,7 +3922,7 @@ export default function App() {
           cameraRotationLocked={store.cameraRotationLocked}
           settings={store.settings}
           onUpdateSettings={store.updateSettings}
-          meshRevision={store.meshRevision}
+          meshRevision={store.meshRevision + codePreviewBundle.revisionOffset}
           toastMessage={store.toastMessage}
           screenShiftActive={store.screenShiftActive}
           screenModifiers={store.screenModifiers}
@@ -3919,6 +4050,7 @@ export default function App() {
           emulatedMouseButton={store.emulatedMouseButton}
         />
         </SculptDualViewportSplit>
+        </CodeWorkspaceSplit>
         </NodeWorkspaceSplit>
         </MaterialWorkspaceSplit>
 
@@ -3926,7 +4058,8 @@ export default function App() {
         {renderLinerPanel(
           (activeView === 'layout' ||
             activeView === 'materials' ||
-            activeView === 'nodes') &&
+            activeView === 'nodes' ||
+            activeView === 'code') &&
             toolbarPrefs.linerVisible,
         )}
       </div>
@@ -4169,6 +4302,7 @@ export default function App() {
           onOpenMaterials={() => handleLaunchAppFromEcosystem('materials')}
           onOpenUVs={() => handleLaunchAppFromEcosystem('uvs')}
           onOpenNodes={() => handleLaunchAppFromEcosystem('nodes')}
+          onOpenCode={() => handleLaunchAppFromEcosystem('code')}
           onOpenTimelapse={(proj) => {
             setTimelapseTarget({ id: proj.id, name: proj.name });
           }}
@@ -4402,6 +4536,16 @@ export default function App() {
         academyProgress={academyProgress}
         activeTutorialId={activeTutorialId}
         onStartTutorial={handleStartTutorial}
+        onOpenInLoopaCode={(lang, generatedCode) => {
+          setCodeLanguage(lang);
+          setCodeSource(generatedCode);
+          setCodePreviewVisible(true);
+          handleLaunchAppFromEcosystem('code');
+        }}
+        onCommitGeneratedGeometry={(result) => {
+          store.commitCodeGeneratedObjects(result.parts, result.title);
+          setCodePreviewVisible(false);
+        }}
       />
 
       {activeTutorial && activeView !== 'gallery' && (

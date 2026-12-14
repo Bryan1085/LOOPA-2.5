@@ -1,10 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bot,
+  Box,
   CheckCircle2,
   Clock,
+  Code2,
   GraduationCap,
   Lightbulb,
+  Loader2,
   Play,
   RotateCcw,
   Send,
@@ -19,9 +22,14 @@ import type {
   AcademyProgressState,
   TutorialDifficulty,
 } from '../core/academy/types';
+import type {
+  CodeEditorLanguage,
+  CodeEvaluationResult,
+} from '../core/code/codeGeometryTypes';
+import { evaluateLoopaCode } from '../core/code/codeSandbox';
 import { SceneObjectData, WorkMode } from '../core/project/types';
 
-export type AdvisorModalTab = 'academy' | 'advisor';
+export type AdvisorModalTab = 'academy' | 'advisor' | 'geometry';
 
 interface LoopaAiAdvisorModalProps {
   isOpen: boolean;
@@ -34,6 +42,8 @@ interface LoopaAiAdvisorModalProps {
   academyProgress?: AcademyProgressState;
   activeTutorialId?: string | null;
   onStartTutorial?: (tutorialId: string, stepIndex?: number) => void;
+  onOpenInLoopaCode?: (language: CodeEditorLanguage, code: string) => void;
+  onCommitGeneratedGeometry?: (result: CodeEvaluationResult) => void;
 }
 
 export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
@@ -47,15 +57,36 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
   academyProgress,
   activeTutorialId = null,
   onStartTutorial,
+  onOpenInLoopaCode,
+  onCommitGeneratedGeometry,
 }) => {
   const [tab, setTab] = useState<AdvisorModalTab>(initialTab);
   const [difficultyFilter, setDifficultyFilter] = useState<'all' | TutorialDifficulty>('all');
+
+  useEffect(() => {
+    if (isOpen) {
+      setTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
 
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
   const [advice, setAdvice] = useState<string | null>(null);
   const [adviceNote, setAdviceNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Natural language 3D geometry generator state
+  const [geoPrompt, setGeoPrompt] = useState('');
+  const [geoFormatPref, setGeoFormatPref] = useState<'auto' | CodeEditorLanguage>('auto');
+  const [geoLoading, setGeoLoading] = useState(false);
+  const [geoError, setGeoError] = useState<string | null>(null);
+  const [geoResult, setGeoResult] = useState<{
+    title: string;
+    summary: string;
+    format: CodeEditorLanguage;
+    code: string;
+    evaluation: CodeEvaluationResult;
+  } | null>(null);
 
   const completedIds = academyProgress?.completedTutorialIds ?? [];
   const principianteCount = ACADEMY_TUTORIALS.filter(
@@ -86,6 +117,13 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
     '¿Cómo uso el modificador Boolean para recortar geometría?',
     '¿Cómo creo un material PBR con relieve y rugosidad?',
     '¿Qué diferencia hay entre Subdivision y Multiresolución para esculpir?',
+  ];
+
+  const quickGeometryPrompts = [
+    'Una mesa moderna de comedor con 4 patas metálicas',
+    'Un arco arquitectónico clásico con dos columnas y dintel',
+    'Una escalera en espiral de 14 peldaños alrededor de un eje',
+    'Un satélite estilizado con paneles solares y antena parabólica',
   ];
 
   const handleAsk = async (questionText?: string) => {
@@ -152,6 +190,57 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
     }
   };
 
+  const handleGenerateGeometry = async (customText?: string) => {
+    const query = (customText ?? geoPrompt).trim();
+    if (!query || geoLoading) return;
+
+    setGeoLoading(true);
+    setGeoError(null);
+    setGeoResult(null);
+
+    try {
+      const res = await fetch('/api/ai/generate-geometry', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: query,
+          targetFormat: geoFormatPref,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'No se pudo generar la geometría.');
+      }
+
+      const format: CodeEditorLanguage =
+        data.format === 'javascript' ? 'javascript' : 'json';
+      const code = typeof data.code === 'string' ? data.code : '';
+      const evaluation = await evaluateLoopaCode(format, code);
+      if (!evaluation.ok || evaluation.parts.length === 0) {
+        throw new Error(
+          evaluation.errors[0] || 'La geometría generada no pudo convertirse en malla válida.',
+        );
+      }
+
+      setGeoResult({
+        title: typeof data.title === 'string' && data.title.trim() ? data.title : evaluation.title,
+        summary:
+          typeof data.summary === 'string' && data.summary.trim()
+            ? data.summary
+            : `Geometría "${evaluation.title}" lista para convertir a escena.`,
+        format,
+        code,
+        evaluation,
+      });
+    } catch (err) {
+      setGeoError(
+        err instanceof Error ? err.message : 'Error generando geometría 3D con IA.',
+      );
+    } finally {
+      setGeoLoading(false);
+    }
+  };
+
   return (
     <div
       data-testid="loopa-ai-advisor-modal"
@@ -164,18 +253,26 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
             <div className="w-9 h-9 rounded-lg bg-[#5ecd6e]/15 border border-[#5ecd6e]/30 flex items-center justify-center shrink-0">
               {tab === 'academy' ? (
                 <GraduationCap className="w-5 h-5 text-[#5ecd6e]" />
+              ) : tab === 'geometry' ? (
+                <Box className="w-5 h-5 text-[#60a5fa]" />
               ) : (
                 <Bot className="w-5 h-5 text-[#5ecd6e]" />
               )}
             </div>
             <div>
               <h2 className="text-sm font-bold text-white">
-                {tab === 'academy' ? 'Academia LOOPA' : 'LOOPA AI Advisor'}
+                {tab === 'academy'
+                  ? 'Academia LOOPA'
+                  : tab === 'geometry'
+                    ? 'Generador IA de Geometría 3D'
+                    : 'LOOPA AI Advisor'}
               </h2>
               <p className="text-[11px] text-[#9ca3af]">
                 {tab === 'academy'
                   ? 'Aprende modelado 3D paso a paso guiado sobre la interfaz real'
-                  : 'Asesor inteligente para herramientas y flujo de trabajo en LOOPA'}
+                  : tab === 'geometry'
+                    ? 'Describe un objeto en lenguaje real para generar código/JSON y convertirlo en geometría 3D'
+                    : 'Asesor inteligente para herramientas y flujo de trabajo en LOOPA'}
               </p>
             </div>
           </div>
@@ -185,7 +282,7 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
             <div
               role="tablist"
               aria-label="Secciones de LOOPA AI Advisor"
-              className="flex items-center rounded-lg bg-[#111318] border border-[#282e3b] p-0.5"
+              className="flex flex-wrap items-center rounded-lg bg-[#111318] border border-[#282e3b] p-0.5"
             >
               <button
                 type="button"
@@ -216,6 +313,21 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Asesor IA</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'geometry'}
+                data-testid="advisor-tab-geometry"
+                onClick={() => setTab('geometry')}
+                className={`min-h-[34px] px-3 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                  tab === 'geometry'
+                    ? 'bg-[#60a5fa] text-[#0a1019]'
+                    : 'text-[#9ca3af] hover:text-white'
+                }`}
+              >
+                <Box className="w-3.5 h-3.5" />
+                <span>Generar Geometría</span>
               </button>
             </div>
 
@@ -447,6 +559,155 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
               })}
             </div>
           </div>
+        ) : tab === 'geometry' ? (
+          <>
+            <div className="flex-1 overflow-y-auto p-4 space-y-4 cad-scroll">
+              <div className="rounded-lg bg-[#11151d] border border-[#273245] p-3 text-xs text-[#cbd5e1] flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#60a5fa] shrink-0" />
+                  <span>
+                    Describe en lenguaje natural cualquier modelo u objeto 3D. Se generará en formato LOOPA Code listo para convertirse en malla editable.
+                  </span>
+                </div>
+                <select
+                  aria-label="Formato de generación"
+                  value={geoFormatPref}
+                  onChange={(e) =>
+                    setGeoFormatPref(e.target.value as 'auto' | CodeEditorLanguage)
+                  }
+                  className="h-8 px-2.5 rounded-lg bg-[#0d1016] border border-[#2d3748] text-[11px] text-white outline-none"
+                >
+                  <option value="auto">Formato automático</option>
+                  <option value="json">Estructura JSON 3D</option>
+                  <option value="javascript">Código procedural JS</option>
+                </select>
+              </div>
+
+              {!geoResult && !geoLoading && (
+                <div className="space-y-2">
+                  <div className="text-[11px] font-medium text-[#9ca3af] flex items-center gap-1">
+                    <Lightbulb className="w-3.5 h-3.5 text-[#fbbf24]" />
+                    <span>Ejemplos de generación directa:</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {quickGeometryPrompts.map((qp, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => {
+                          setGeoPrompt(qp);
+                          void handleGenerateGeometry(qp);
+                        }}
+                        className="text-left p-2.5 rounded-lg bg-[#1b202a] hover:bg-[#232a38] border border-[#2b3342] text-xs text-[#e4e6eb] transition-colors leading-snug"
+                      >
+                        {qp}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {geoLoading && (
+                <div className="py-12 flex flex-col items-center justify-center text-center gap-3">
+                  <Loader2 className="w-8 h-8 text-[#60a5fa] animate-spin" />
+                  <p className="text-xs text-[#9ca3af]">
+                    Diseñando y validando la geometría 3D en lenguaje LOOPA...
+                  </p>
+                </div>
+              )}
+
+              {geoError && (
+                <div className="rounded-lg bg-[#2a1417] border border-[#ef4444]/50 p-3 text-xs text-[#fca5a5]">
+                  {geoError}
+                </div>
+              )}
+
+              {geoResult && (
+                <div
+                  data-testid="advisor-geometry-result"
+                  className="rounded-xl bg-[#12161f] border border-[#2e3a4e] p-4 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-0.5">
+                      <div className="text-sm font-bold text-white flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-[#5ecd6e]" />
+                        <span>{geoResult.title}</span>
+                        <span className="px-2 py-0.5 rounded bg-[#1b2638] text-[10px] font-mono text-[#93c5fd] uppercase">
+                          {geoResult.format}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#cbd5e1]">{geoResult.summary}</p>
+                    </div>
+                    <div className="text-[11px] font-mono text-[#9ca3af] flex items-center gap-3">
+                      <span>{geoResult.evaluation.stats.partCount} parte(s)</span>
+                      <span>{geoResult.evaluation.stats.vertexCount} vértices</span>
+                      <span>{geoResult.evaluation.stats.faceCount} caras</span>
+                    </div>
+                  </div>
+
+                  <pre className="max-h-52 overflow-auto rounded-lg bg-[#0b0e14] border border-[#232b3a] p-3 font-mono text-[11px] text-[#cbd5e1] cad-scroll">
+                    {geoResult.code}
+                  </pre>
+
+                  <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                    {onOpenInLoopaCode && (
+                      <button
+                        type="button"
+                        data-testid="advisor-open-in-code-btn"
+                        onClick={() => {
+                          onOpenInLoopaCode(geoResult.format, geoResult.code);
+                          onClose();
+                        }}
+                        className="h-9 px-3.5 rounded-lg bg-[#1d2534] hover:bg-[#273247] border border-[#384660] text-xs font-semibold text-[#93c5fd] flex items-center gap-1.5 transition-colors"
+                      >
+                        <Code2 className="w-4 h-4" />
+                        <span>Abrir y previsualizar en LOOPA Code</span>
+                      </button>
+                    )}
+
+                    {onCommitGeneratedGeometry && (
+                      <button
+                        type="button"
+                        data-testid="advisor-commit-geometry-btn"
+                        onClick={() => {
+                          onCommitGeneratedGeometry(geoResult.evaluation);
+                          onClose();
+                        }}
+                        className="h-9 px-4 rounded-lg bg-[#5ecd6e] hover:bg-[#4bc05b] text-[#0d1213] text-xs font-bold flex items-center gap-1.5 transition-colors"
+                      >
+                        <Box className="w-4 h-4" />
+                        <span>Convertir a geometría 3D en escena</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="p-3 bg-[#1a1e27] border-t border-[#2e3442] flex items-center gap-2">
+              <input
+                type="text"
+                data-testid="advisor-geometry-input"
+                value={geoPrompt}
+                onChange={(e) => setGeoPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleGenerateGeometry();
+                }}
+                placeholder="Describe el objeto 3D que quieres generar con IA..."
+                className="flex-1 h-9 px-3 rounded-lg bg-[#111318] border border-[#2e3442] text-xs text-white placeholder-[#6b7280] outline-none focus:border-[#60a5fa]"
+              />
+              <button
+                type="button"
+                data-testid="advisor-geometry-submit"
+                disabled={geoLoading || !geoPrompt.trim()}
+                onClick={() => void handleGenerateGeometry()}
+                className="h-9 px-4 rounded-lg bg-[#60a5fa] hover:bg-[#3b82f6] disabled:opacity-50 text-[#09101a] font-bold text-xs flex items-center gap-1.5 transition-colors"
+              >
+                <span>Generar</span>
+                <Sparkles className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </>
         ) : (
           <>
             {/* AI Advisor Body */}

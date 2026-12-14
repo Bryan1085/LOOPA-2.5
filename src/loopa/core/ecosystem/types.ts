@@ -3,8 +3,8 @@
  * Pure TypeScript: no React, no three.js.
  */
 
-/** The four specialised LOOPA apps that can open a project. */
-export type LoopaAppId = 'modeler' | 'sculpt' | 'uvs' | 'materials' | 'nodes';
+/** The specialised LOOPA apps that can open a project. */
+export type LoopaAppId = 'modeler' | 'sculpt' | 'uvs' | 'materials' | 'nodes' | 'code';
 
 /**
  * Areas of project data. Each app may only modify the areas it owns.

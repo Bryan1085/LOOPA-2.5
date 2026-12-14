@@ -517,7 +517,8 @@ export const FloatingRadialPair: React.FC<FloatingRadialPairProps> = ({
 
       {activeMenu === 'modifiers' &&
         activeWorkspace !== 'materials' &&
-        activeWorkspace !== 'nodes' && (
+        activeWorkspace !== 'nodes' &&
+        activeWorkspace !== 'code' && (
         <div
           aria-hidden="true"
           className="absolute inset-0 z-20 pointer-events-auto"

@@ -56,8 +56,10 @@ export const SculptDualViewportSplit: React.FC<SculptDualViewportSplitProps> = (
 
   const toggleTopClass =
     reserveTopLeftCorner && reserveTopLeftWrench
-      ? "top-[52px] sm:top-2.5"
-      : "top-2.5";
+      ? "top-[106px] sm:top-4"
+      : reserveTopLeftCorner
+        ? "top-4"
+        : "top-2.5";
 
   return (
     <div

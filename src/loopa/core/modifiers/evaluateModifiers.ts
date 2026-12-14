@@ -327,15 +327,33 @@ export function evaluateObjectModifiers(
       const boolParams = normalizeBooleanParams(mod.params);
       let cutterRef: ModifierTransformRef | undefined = undefined;
       let cutterMesh: SerializedEditableMesh | null = null;
-      if (boolParams.targetObjectId && options.sceneTransformRefs) {
-        cutterRef = options.sceneTransformRefs.find((r) => r.id === boolParams.targetObjectId);
-      }
-      if (boolParams.targetObjectId && options.sceneObjects) {
-        const cutterObj = options.sceneObjects.find((o) => o.id === boolParams.targetObjectId);
-        if (cutterObj && cutterObj.objectType === 'mesh') {
-          cutterMesh = cutterObj.mesh;
+
+      if (boolParams.operandType === 'object' && boolParams.targetObjectId) {
+        if (options.sceneTransformRefs) {
+          cutterRef = options.sceneTransformRefs.find((r) => r.id === boolParams.targetObjectId);
+        }
+        if (options.sceneObjects) {
+          const cutterObj = options.sceneObjects.find((o) => o.id === boolParams.targetObjectId);
+          if (cutterObj && cutterObj.objectType === 'mesh') {
+            cutterMesh = cutterObj.mesh;
+          }
+        }
+      } else if (
+        boolParams.operandType === 'collection' &&
+        boolParams.targetCollectionId &&
+        options.sceneObjects
+      ) {
+        const colObjects = options.sceneObjects.filter(
+          (o) => o.collectionId === boolParams.targetCollectionId && o.objectType === 'mesh',
+        );
+        if (colObjects.length > 0) {
+          cutterMesh = colObjects[0].mesh;
+          if (options.sceneTransformRefs) {
+            cutterRef = options.sceneTransformRefs.find((r) => r.id === colObjects[0].id);
+          }
         }
       }
+
       const res = evaluateBooleanModifier(currentMesh, cutterMesh, mod.params, mod.id, {
         ownerTransform: options.ownerTransform,
         cutterTransform: cutterRef,

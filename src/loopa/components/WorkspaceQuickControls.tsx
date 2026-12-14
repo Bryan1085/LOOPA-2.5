@@ -83,7 +83,8 @@ export const WorkspaceQuickControls: React.FC<WorkspaceQuickControlsProps> = ({
     <div
       data-testid="workspace-quick-controls"
       onPointerDown={(event) => event.stopPropagation()}
-      className="fixed top-[54px] left-2 z-30 flex flex-wrap items-center gap-1.5 max-w-[calc(100vw-136px)] pointer-events-none"
+      style={{ top: 'calc(62px + env(safe-area-inset-top, 0px))' }}
+      className="fixed left-2 z-30 flex flex-wrap items-center gap-1.5 max-w-[calc(100vw-136px)] pointer-events-none"
     >
       <button
         type="button"

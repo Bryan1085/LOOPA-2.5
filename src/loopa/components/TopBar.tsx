@@ -54,7 +54,7 @@ import {
   XRAY_PRESETS,
 } from './ViewportDisplaySelector';
 
-export type WorkspaceId = 'layout' | 'uv_editing' | 'timelapse' | 'materials' | 'nodes';
+export type WorkspaceId = 'layout' | 'uv_editing' | 'timelapse' | 'materials' | 'nodes' | 'code';
 
 type TopMenuKey = 'file' | 'viewport' | 'suite';
 
@@ -234,7 +234,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       8,
       Math.min(window.innerWidth - menuWidth - 8, rawLeft),
     );
-    const top = rect ? rect.bottom + 6 : 50;
+    const top = rect ? rect.bottom + 6 : 58;
     setOpenMenu({ key, left: clampedLeft, top });
   };
 
@@ -244,11 +244,15 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div
         data-testid="loopa-corner-anchor"
         onPointerDown={(e) => e.stopPropagation()}
-        className={`fixed top-0 left-0 h-12 px-2 flex items-center gap-1.5 z-40 transition-colors duration-200 ${
+        className={`fixed top-0 left-0 px-2 flex items-center gap-1.5 z-40 transition-colors duration-200 ${
           barhomeVisible
             ? 'bg-transparent'
             : 'bg-[#181a1f]/95 border-r border-b border-[#2b2e36] rounded-br-xl shadow-lg backdrop-blur-sm'
         }`}
+        style={{
+          paddingTop: 'calc(0.5rem + env(safe-area-inset-top, 0px))',
+          height: 'calc(3.5rem + env(safe-area-inset-top, 0px))',
+        }}
       >
         <button
           type="button"
@@ -298,9 +302,17 @@ export const TopBar: React.FC<TopBarProps> = ({
         onPointerDown={(e) => e.stopPropagation()}
         className={`shrink-0 bg-[#181a1f] overflow-hidden transition-[height,opacity] duration-200 ease-out z-30 ${
           barhomeVisible
-            ? 'h-12 opacity-100 border-b border-[#2b2e36]'
+            ? 'opacity-100 border-b border-[#2b2e36]'
             : 'h-0 opacity-0 border-b-0 pointer-events-none'
         }`}
+        style={{
+          paddingTop: barhomeVisible
+            ? 'calc(0.5rem + env(safe-area-inset-top, 0px))'
+            : '0px',
+          height: barhomeVisible
+            ? 'calc(3.5rem + env(safe-area-inset-top, 0px))'
+            : '0px',
+        }}
       >
         <div className="h-12 pl-[102px] pr-2 sm:pr-3.5 flex items-center justify-between gap-2">
           {/* Navegación principal de BARHOME */}

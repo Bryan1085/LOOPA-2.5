@@ -200,17 +200,23 @@ export function compareSemver(a: string, b: string): number {
   return 0;
 }
 
+export function checkForbiddenCodePatterns(code: string): string[] {
+  const errors: string[] = [];
+  for (const rule of FORBIDDEN_CODE_PATTERNS) {
+    if (rule.pattern.test(code)) {
+      errors.push(rule.reason);
+    }
+  }
+  return errors;
+}
+
 export function checkCustomNodeCodeSecurity(code: string): string[] {
   const errors: string[] = [];
   if (!code || !code.trim()) {
     errors.push('El código de evaluación del nodo no puede estar vacío.');
     return errors;
   }
-  for (const rule of FORBIDDEN_CODE_PATTERNS) {
-    if (rule.pattern.test(code)) {
-      errors.push(rule.reason);
-    }
-  }
+  errors.push(...checkForbiddenCodePatterns(code));
   if (!/\bfunction\s+evaluate\b|\bevaluate\s*=/.test(code)) {
     errors.push('El código debe definir la función principal `function evaluate(ctx) { ... }`.');
   }

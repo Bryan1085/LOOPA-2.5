@@ -2819,7 +2819,8 @@ export const LeftToolSidebar: React.FC<LeftToolSidebarProps> = ({
       {showFloatingComponentModeBar && workMode === 'edit' && !isNodesApp && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
-          className="fixed top-[54px] left-[204px] z-30 flex items-center gap-0.5 p-0.5 rounded-lg bg-[#121419]/95 border border-[#282c36] shadow-md"
+          style={{ top: 'calc(62px + env(safe-area-inset-top, 0px))' }}
+          className="fixed left-[204px] z-30 flex items-center gap-0.5 p-0.5 rounded-lg bg-[#121419]/95 border border-[#282c36] shadow-md"
           role="group"
           aria-label="Modo de selección de componentes"
         >
@@ -2874,7 +2875,8 @@ export const LeftToolSidebar: React.FC<LeftToolSidebarProps> = ({
           {!barhomeVisible && (
             <div
               data-testid="sidebar-corner-spacer"
-              className="h-12 shrink-0 border-b border-[#272b34]"
+              style={{ height: 'calc(3.5rem + env(safe-area-inset-top, 0px))' }}
+              className="h-14 shrink-0 border-b border-[#272b34]"
             />
           )}
 

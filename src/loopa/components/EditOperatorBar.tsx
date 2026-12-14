@@ -229,7 +229,8 @@ export const EditOperatorBar: React.FC<EditOperatorBarProps> = ({
       data-testid="edit-operator-bar"
       onPointerDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
-      className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 w-[min(96%,780px)] rounded-lg bg-[#181a1f] border border-[#363b47] shadow-2xl px-3 py-2.5 flex flex-col gap-2 pointer-events-auto"
+      style={{ bottom: 'calc(0.75rem + env(safe-area-inset-bottom, 0px))' }}
+      className="absolute left-1/2 -translate-x-1/2 z-20 w-[min(96%,780px)] rounded-lg bg-[#181a1f] border border-[#363b47] shadow-2xl px-3 py-2.5 flex flex-col gap-2 pointer-events-auto"
     >
       {/* Header + Confirm / Cancel */}
       <div className="flex items-center justify-between gap-2 sm:gap-3">

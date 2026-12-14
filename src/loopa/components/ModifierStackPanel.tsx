@@ -1823,7 +1823,7 @@ export const ModifierStackPanel: React.FC<ModifierStackPanelProps> = ({
                     )}
 
                     {booleanParams && (
-                      <div className="space-y-2">
+                      <div className="space-y-2.5 pt-1">
                         <div className="space-y-1">
                           <div className="text-[11px] font-medium text-[#9ca3af]">Operación Booleana</div>
                           <div className="grid grid-cols-3 gap-1">
@@ -1839,7 +1839,7 @@ export const ModifierStackPanel: React.FC<ModifierStackPanelProps> = ({
                                       params: { ...booleanParams, operation: op },
                                     })
                                   }
-                                  className={`h-8 rounded text-[11px] font-semibold uppercase border transition-colors ${
+                                  className={`h-7 rounded text-[10px] font-semibold uppercase border transition-colors ${
                                     active
                                       ? 'bg-[#3b1c24] border-[#f43f5e] text-[#fda4af]'
                                       : 'bg-[#101216] border-[#292d38] text-[#9ca3af] hover:text-white'
@@ -1866,7 +1866,7 @@ export const ModifierStackPanel: React.FC<ModifierStackPanelProps> = ({
                           >
                             <option value="">Selecciona objeto cortador...</option>
                             {sceneObjects
-                              .filter((o) => o.id !== selectedObject.id)
+                              .filter((o) => o.id !== selectedObject.id && o.objectType === 'mesh')
                               .map((obj) => (
                                 <option key={obj.id} value={obj.id}>
                                   {obj.name}

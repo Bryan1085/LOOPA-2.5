@@ -429,13 +429,13 @@ describe("Viewport3D modifier combo menu guard", () => {
     qcBar.getBoundingClientRect = () =>
       ({
         left: 8,
-        top: 54,
+        top: 62,
         right: qcRight,
-        bottom: 90,
+        bottom: 98,
         width: qcRight - 8,
         height: 36,
         x: 8,
-        y: 54,
+        y: 62,
         toJSON: () => ({}),
       }) as DOMRect;
     document.body.appendChild(qcBar);
@@ -473,7 +473,7 @@ describe("Viewport3D modifier combo menu guard", () => {
       );
 
       let addWrapper = screen.getByTestId("viewport-add-primitive").parentElement!;
-      expect(addWrapper.style.top).toBe("54px");
+      expect(addWrapper.style.top).toBe("62px");
       expect(parseInt(addWrapper.style.left, 10)).toBeGreaterThanOrEqual(208);
 
       qcRight = 408;
@@ -488,7 +488,7 @@ describe("Viewport3D modifier combo menu guard", () => {
       );
 
       addWrapper = screen.getByTestId("viewport-add-primitive").parentElement!;
-      expect(addWrapper.style.top).toBe("54px");
+      expect(addWrapper.style.top).toBe("62px");
       expect(parseInt(addWrapper.style.left, 10)).toBeGreaterThanOrEqual(416);
     } finally {
       HTMLElement.prototype.getBoundingClientRect = origRect;

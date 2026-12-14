@@ -570,6 +570,8 @@ export class ViewportEngine {
   private unregisterCachePurgeHook: (() => void) | null = null;
 
   private resizeObserver: ResizeObserver;
+  private onViewportResizeBound = () => this.handleResize();
+  private resizeRafId: number | null = null;
   private raycaster = new THREE.Raycaster();
 
   constructor(container: HTMLElement, callbacks: ViewportCallbacks, options?: ViewportEngineOptions) {
@@ -595,7 +597,7 @@ export class ViewportEngine {
       alpha: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
     this.renderer.setPixelRatio(this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -650,18 +652,6 @@ export class ViewportEngine {
       this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2),
     );
     this.composer.setSize(width, height);
-
-    this.composer = new EffectComposer(this.renderer);
-    this.renderPass = new RenderPass(this.scene, this.activeCamera);
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(width, height),
-      0,
-      0.4,
-      0.85,
-    );
-    this.composer.addPass(this.renderPass);
-    this.composer.addPass(this.bloomPass);
-    this.composer.addPass(new OutputPass());
 
     // 3-Point Studio Lighting + Soft Fill (Z-up), tuned per viewportProfile
     this.hemiLight = new THREE.HemisphereLight(0xa6bddb, 0x262930, 0.8);
@@ -1250,6 +1240,13 @@ export class ViewportEngine {
 
     this.resizeObserver = new ResizeObserver(() => this.handleResize());
     this.resizeObserver.observe(this.container);
+    window.addEventListener('resize', this.onViewportResizeBound);
+    window.addEventListener('orientationchange', this.onViewportResizeBound);
+    window.visualViewport?.addEventListener('resize', this.onViewportResizeBound);
+    this.resizeRafId = requestAnimationFrame(() => {
+      this.resizeRafId = null;
+      this.handleResize();
+    });
 
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.activeCamera);
@@ -7212,7 +7209,7 @@ export class ViewportEngine {
     this.orthographicCamera.right = (orthoHeight * aspect) / 2;
     this.orthographicCamera.updateProjectionMatrix();
 
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
     this.composer.setSize(width, height);
     this.requestRender();
   }
@@ -7412,8 +7409,15 @@ export class ViewportEngine {
   public dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.frameId);
+    if (this.resizeRafId !== null) {
+      cancelAnimationFrame(this.resizeRafId);
+      this.resizeRafId = null;
+    }
     clearTimeout(this.frameId);
     this.resizeObserver.disconnect();
+    window.removeEventListener('resize', this.onViewportResizeBound);
+    window.removeEventListener('orientationchange', this.onViewportResizeBound);
+    window.visualViewport?.removeEventListener('resize', this.onViewportResizeBound);
 
     const dom = this.renderer.domElement;
     dom.removeEventListener(
