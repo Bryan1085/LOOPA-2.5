@@ -244,6 +244,7 @@ import {
   CameraProjection,
   ConfigurableToolKey,
   DeleteFolderResolution,
+  EmulatedMouseButton,
   GizmoTransformMode,
   LightData,
   LightType,
@@ -372,7 +373,7 @@ export type EditOperatorParams =
   | { type: 'merge_by_distance'; params: MergeByDistanceParams }
   | { type: 'dissolve_limited'; params: LimitedDissolveParams }
   | { type: 'bridge_loops'; params: BridgeEdgeLoopsParams }
-  | { type: 'circle'; params: Record<string, never> }
+  | { type: 'circle'; params: { scale: number } }
   | { type: 'flatten'; params: Record<string, never> }
   | { type: 'smooth'; params: { factor: number; iterations: number } };
 
@@ -626,6 +627,11 @@ export function useModelerStore() {
         ? { shift: false, ctrl: false, alt: false }
         : prev,
     );
+  }, []);
+  const [emulatedMouseButton, setEmulatedMouseButton] =
+    useState<EmulatedMouseButton>(null);
+  const toggleEmulatedMouseButton = useCallback((btn: 'left' | 'right') => {
+    setEmulatedMouseButton((prev) => (prev === btn ? null : btn));
   }, []);
   const setActiveTool = useCallback(
     (tool: TransformTool) => {
@@ -6765,7 +6771,7 @@ export function useModelerStore() {
   }, [showToast]);
 
   const updateSelectedVerticesPosition = useCallback(
-    (axis: 0 | 1 | 2, targetValue: number) => {
+    (axis: 0 | 1 | 2, targetValue: number, recordHistory = true) => {
       if (
         operatorSession ||
         !selectedObject ||
@@ -6788,7 +6794,9 @@ export function useModelerStore() {
       const delta = targetValue - centroid[axis];
       if (Math.abs(delta) < 1e-6) return;
 
-      pushHistory(makeSnapshot());
+      if (recordHistory) {
+        pushHistory(makeSnapshot());
+      }
       const startPositions = new Map<string, Vec3>();
       for (const v of mesh.vertices) {
         startPositions.set(v.id, [...v.position]);
@@ -7940,7 +7948,11 @@ export function useModelerStore() {
           editSelectionMode,
           new Set(baseIds),
           type,
-          type === 'smooth' ? { factor: 0.5, iterations: 1 } : undefined,
+          type === 'circle'
+            ? { scale: 1 }
+            : type === 'smooth'
+              ? { factor: 0.5, iterations: 1 }
+              : undefined,
         );
         if (preview.error) {
           showToast(preview.error);
@@ -7952,9 +7964,11 @@ export function useModelerStore() {
           baseSelectionMode: editSelectionMode,
           baseSelectedIds: baseIds,
           config:
-            type === 'smooth'
-              ? { type, params: { factor: 0.5, iterations: 1 } }
-              : { type, params: {} },
+            type === 'circle'
+              ? { type, params: { scale: 1 } }
+              : type === 'smooth'
+                ? { type, params: { factor: 0.5, iterations: 1 } }
+                : { type, params: {} },
         });
         return;
       }
@@ -8322,7 +8336,7 @@ export function useModelerStore() {
         mode,
         baseSel,
         cfg.type,
-        cfg.type === 'smooth' ? cfg.params : undefined,
+        cfg.type === 'circle' || cfg.type === 'smooth' ? cfg.params : undefined,
       );
       return {
         previewMesh: selectionResult.error
@@ -9514,6 +9528,9 @@ export function useModelerStore() {
     toastMessage,
     screenShiftActive,
     screenModifiers,
+    emulatedMouseButton,
+    setEmulatedMouseButton,
+    toggleEmulatedMouseButton,
     canUndo,
     canRedo,
     operatorSession,

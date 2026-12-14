@@ -66,6 +66,7 @@ import type { GeometryOperationResourceEstimate } from '../core/mesh/resourceMan
 import type { ActiveGeometryTaskState } from '../state/useModelerStore';
 import { ModifierStackPanel } from './ModifierStackPanel';
 import { NumericFieldInput } from './NumericFieldInput';
+import { NumericSliderBar } from './NumericSliderBar';
 
 interface LinerPanelProps {
   isOpen?: boolean;
@@ -89,8 +90,16 @@ interface LinerPanelProps {
   onToggleVisibility: (id: string) => void;
   onToggleLock: (id: string) => void;
   onDeleteObject: (id: string) => void;
-  onUpdateObjectTransform: (id: string, transform: ObjectTransform) => void;
-  onUpdateEditCentroidAxis: (axis: 0 | 1 | 2, value: number) => void;
+  onUpdateObjectTransform: (
+    id: string,
+    transform: ObjectTransform,
+    recordHistory?: boolean,
+  ) => void;
+  onUpdateEditCentroidAxis: (
+    axis: 0 | 1 | 2,
+    value: number,
+    recordHistory?: boolean,
+  ) => void;
   onCreateScene: () => void;
   onSwitchScene: (sceneId: string) => void;
   onRenameScene: (sceneId: string, name: string) => void;
@@ -465,6 +474,7 @@ export const LinerPanel: React.FC<LinerPanelProps> = ({
     field: 'position' | 'rotation' | 'scale',
     axis: 0 | 1 | 2,
     val: number,
+    recordHistory = true,
   ) => {
     if (!selectedObj || !activeTransform || selectedObj.locked) return;
     if (!Number.isFinite(val)) return;
@@ -480,7 +490,7 @@ export const LinerPanel: React.FC<LinerPanelProps> = ({
     } else {
       next.position[axis] = val;
     }
-    onUpdateObjectTransform(selectedObj.id, next);
+    onUpdateObjectTransform(selectedObj.id, next, recordHistory);
   };
 
   // Pointer-based touch-safe drag from dedicated grip handle
@@ -1219,26 +1229,49 @@ export const LinerPanel: React.FC<LinerPanelProps> = ({
                         'text-[#52b852]',
                         'text-[#48bce8]',
                       ];
+                      const axisAccents = [
+                        'accent-[#e05252]',
+                        'accent-[#52b852]',
+                        'accent-[#48bce8]',
+                      ];
                       return (
-                        <label
+                        <div
                           key={axisLabel}
-                          className="flex items-center bg-[#111317] border border-[#2b2e36] focus-within:border-[#5ecd6e]/60 rounded px-1.5 h-9"
+                          className="flex flex-col gap-1 bg-[#111317] border border-[#2b2e36] focus-within:border-[#5ecd6e]/60 rounded px-1.5 py-1.5"
                         >
-                          <span
-                            className={`text-[11px] font-bold mr-1 ${axisColors[idx]}`}
-                          >
-                            {axisLabel}
-                          </span>
-                          <NumericFieldInput
-                            ariaLabel={`Centroide ${axisLabel}`}
+                          <label className="flex items-center">
+                            <span
+                              className={`text-[11px] font-bold mr-1 ${axisColors[idx]}`}
+                            >
+                              {axisLabel}
+                            </span>
+                            <NumericFieldInput
+                              ariaLabel={`Centroide ${axisLabel}`}
+                              value={editCentroid.centroid![idx]}
+                              decimals={3}
+                              onCommit={(v) =>
+                                onUpdateEditCentroidAxis(idx as 0 | 1 | 2, v, true)
+                              }
+                              className="w-full bg-transparent text-xs font-mono-tabular text-[#e4e6eb] outline-none text-right"
+                            />
+                          </label>
+                          <NumericSliderBar
                             value={editCentroid.centroid![idx]}
-                            decimals={3}
-                            onCommit={(v) =>
-                              onUpdateEditCentroidAxis(idx as 0 | 1 | 2, v)
+                            step={0.05}
+                            windowRadius={3}
+                            ariaLabel={`Deslizador Centroide ${axisLabel}`}
+                            testId={`centroid-slider-${axisLabel.toLowerCase()}`}
+                            accentClassName={axisAccents[idx]}
+                            className="h-1.5"
+                            onChangeValue={(v, isFirst) =>
+                              onUpdateEditCentroidAxis(
+                                idx as 0 | 1 | 2,
+                                v,
+                                isFirst,
+                              )
                             }
-                            className="w-full bg-transparent text-xs font-mono-tabular text-[#e4e6eb] outline-none text-right"
                           />
-                        </label>
+                        </div>
                       );
                     })}
                   </div>
@@ -1594,32 +1627,78 @@ export const LinerPanel: React.FC<LinerPanelProps> = ({
                           'text-[#52b852]',
                           'text-[#48bce8]',
                         ];
+                        const axisAccents = [
+                          'accent-[#e05252]',
+                          'accent-[#52b852]',
+                          'accent-[#48bce8]',
+                        ];
                         return (
-                          <label
+                          <div
                             key={axisLabel}
                             data-tutorial-target={`liner-${row.key === 'position' ? 'pos' : row.key}-${axisLabel.toLowerCase()}`}
-                            className="flex items-center bg-[#111317] border border-[#2b2e36] focus-within:border-[#5ecd6e]/60 rounded px-1.5 h-9"
+                            className="flex flex-col gap-1 bg-[#111317] border border-[#2b2e36] focus-within:border-[#5ecd6e]/60 rounded px-1.5 py-1.5"
                           >
-                            <span
-                              className={`text-[11px] font-bold mr-1 ${axisColors[idx]}`}
-                            >
-                              {axisLabel}
-                            </span>
-                            <NumericFieldInput
-                              ariaLabel={`${row.label} ${axisLabel}`}
-                              disabled={selectedObj.locked}
+                            <label className="flex items-center">
+                              <span
+                                className={`text-[11px] font-bold mr-1 ${axisColors[idx]}`}
+                              >
+                                {axisLabel}
+                              </span>
+                              <NumericFieldInput
+                                ariaLabel={`${row.label} ${axisLabel}`}
+                                disabled={selectedObj.locked}
+                                value={row.values[idx]}
+                                decimals={2}
+                                onCommit={(val) =>
+                                  handleNumericTransform(
+                                    row.key,
+                                    idx as 0 | 1 | 2,
+                                    val,
+                                    true,
+                                  )
+                                }
+                                className="w-full bg-transparent text-xs font-mono-tabular text-[#e4e6eb] outline-none text-right disabled:opacity-45"
+                              />
+                            </label>
+                            <NumericSliderBar
                               value={row.values[idx]}
-                              decimals={2}
-                              onCommit={(val) =>
+                              step={
+                                row.key === 'rotation'
+                                  ? 1
+                                  : row.key === 'scale'
+                                    ? 0.05
+                                    : 0.05
+                              }
+                              min={
+                                row.key === 'rotation'
+                                  ? -360
+                                  : row.key === 'scale'
+                                    ? 0.05
+                                    : undefined
+                              }
+                              max={row.key === 'rotation' ? 360 : undefined}
+                              windowRadius={
+                                row.key === 'rotation'
+                                  ? 180
+                                  : row.key === 'scale'
+                                    ? 2.5
+                                    : 5
+                              }
+                              disabled={selectedObj.locked}
+                              ariaLabel={`Deslizador ${row.label} ${axisLabel}`}
+                              testId={`liner-${row.key}-${axisLabel.toLowerCase()}-slider`}
+                              accentClassName={axisAccents[idx]}
+                              className="h-1.5"
+                              onChangeValue={(val, isFirst) =>
                                 handleNumericTransform(
                                   row.key,
                                   idx as 0 | 1 | 2,
                                   val,
+                                  isFirst,
                                 )
                               }
-                              className="w-full bg-transparent text-xs font-mono-tabular text-[#e4e6eb] outline-none text-right disabled:opacity-45"
                             />
-                          </label>
+                          </div>
                         );
                       })}
                     </div>

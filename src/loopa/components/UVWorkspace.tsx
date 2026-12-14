@@ -40,6 +40,7 @@ import { EditableMesh, Vec2 } from '../core/mesh/EditableMesh';
 import { EditSelectionSubMode } from '../core/mesh/loopSelect';
 import { computeDerivedEditSelection, EditSelectionMode } from '../core/mesh/operations';
 import {
+  EmulatedMouseButton,
   MaterialAsset,
   ObjectShadingMode,
   ObjectTransform,
@@ -48,6 +49,7 @@ import {
   WorkMode,
 } from '../core/project/types';
 import { EMPTY_MODIFIER_STATE } from '../engine/TouchGestureManager';
+import { NumericSliderBar } from './NumericSliderBar';
 import {
   UVPivotMode,
   UVProjectionType,
@@ -178,6 +180,7 @@ interface UVWorkspaceProps {
   onRedo?: () => void;
   onReturnToModeler?: () => void;
   onQuickStateChange?: (state: UVQuickAccessState) => void;
+  emulatedMouseButton?: EmulatedMouseButton;
 }
 
 export const UVWorkspace = forwardRef<UVWorkspaceHandle, UVWorkspaceProps>(
@@ -211,6 +214,7 @@ export const UVWorkspace = forwardRef<UVWorkspaceHandle, UVWorkspaceProps>(
       onRedo,
       onReturnToModeler,
       onQuickStateChange,
+      emulatedMouseButton = null,
     },
     ref,
   ) => {
@@ -1269,32 +1273,54 @@ export const UVWorkspace = forwardRef<UVWorkspaceHandle, UVWorkspaceProps>(
                       </span>
                     </button>
                     <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                      <label className="flex items-center gap-1 bg-[#121418] border border-[#2b2e36] rounded px-1.5 h-7">
-                        <span className="text-[#8e95a2]">U</span>
-                        <input
-                          type="number"
-                          step={0.05}
+                      <div className="flex flex-col gap-1 bg-[#121418] border border-[#2b2e36] rounded px-1.5 py-1">
+                        <label className="flex items-center gap-1">
+                          <span className="text-[#8e95a2]">U</span>
+                          <input
+                            type="number"
+                            step={0.05}
+                            value={cursorUV[0]}
+                            onChange={(e) => {
+                              const v = parseFloat(e.target.value);
+                              if (Number.isFinite(v)) setCursorUV([v, cursorUV[1]]);
+                            }}
+                            className="w-full bg-transparent text-right font-mono-tabular text-[#e4e6eb] outline-none"
+                          />
+                        </label>
+                        <NumericSliderBar
                           value={cursorUV[0]}
-                          onChange={(e) => {
-                            const v = parseFloat(e.target.value);
-                            if (Number.isFinite(v)) setCursorUV([v, cursorUV[1]]);
-                          }}
-                          className="w-full bg-transparent text-right font-mono-tabular text-[#e4e6eb] outline-none"
+                          step={0.02}
+                          min={0}
+                          max={1}
+                          ariaLabel="Deslizador Cursor U"
+                          className="h-1.5"
+                          onChangeValue={(v) => setCursorUV([v, cursorUV[1]])}
                         />
-                      </label>
-                      <label className="flex items-center gap-1 bg-[#121418] border border-[#2b2e36] rounded px-1.5 h-7">
-                        <span className="text-[#8e95a2]">V</span>
-                        <input
-                          type="number"
-                          step={0.05}
+                      </div>
+                      <div className="flex flex-col gap-1 bg-[#121418] border border-[#2b2e36] rounded px-1.5 py-1">
+                        <label className="flex items-center gap-1">
+                          <span className="text-[#8e95a2]">V</span>
+                          <input
+                            type="number"
+                            step={0.05}
+                            value={cursorUV[1]}
+                            onChange={(e) => {
+                              const v = parseFloat(e.target.value);
+                              if (Number.isFinite(v)) setCursorUV([cursorUV[0], v]);
+                            }}
+                            className="w-full bg-transparent text-right font-mono-tabular text-[#e4e6eb] outline-none"
+                          />
+                        </label>
+                        <NumericSliderBar
                           value={cursorUV[1]}
-                          onChange={(e) => {
-                            const v = parseFloat(e.target.value);
-                            if (Number.isFinite(v)) setCursorUV([cursorUV[0], v]);
-                          }}
-                          className="w-full bg-transparent text-right font-mono-tabular text-[#e4e6eb] outline-none"
+                          step={0.02}
+                          min={0}
+                          max={1}
+                          ariaLabel="Deslizador Cursor V"
+                          className="h-1.5"
+                          onChangeValue={(v) => setCursorUV([cursorUV[0], v])}
                         />
-                      </label>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -1307,28 +1333,50 @@ export const UVWorkspace = forwardRef<UVWorkspaceHandle, UVWorkspaceProps>(
                   <span>Mover UV (ΔU, ΔV)</span>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                  <label className="flex items-center gap-1 bg-[#121418] border border-[#2b2e36] rounded px-1.5 h-7">
-                    <span className="text-[#ef4444] font-bold">X</span>
-                    <input
-                      type="number"
-                      step={0.05}
-                      data-testid="uv-move-u-input"
-                      value={moveUInput}
-                      onChange={(e) => setMoveUInput(e.target.value)}
-                      className="w-full bg-transparent text-right font-mono-tabular text-[#e4e6eb] outline-none"
+                  <div className="flex flex-col gap-1 bg-[#121418] border border-[#2b2e36] rounded px-1.5 py-1">
+                    <label className="flex items-center gap-1">
+                      <span className="text-[#ef4444] font-bold">X</span>
+                      <input
+                        type="number"
+                        step={0.05}
+                        data-testid="uv-move-u-input"
+                        value={moveUInput}
+                        onChange={(e) => setMoveUInput(e.target.value)}
+                        className="w-full bg-transparent text-right font-mono-tabular text-[#e4e6eb] outline-none"
+                      />
+                    </label>
+                    <NumericSliderBar
+                      value={parseFloat(moveUInput) || 0}
+                      step={0.02}
+                      windowRadius={2}
+                      ariaLabel="Deslizador Mover UV X"
+                      accentClassName="accent-[#ef4444]"
+                      className="h-1.5"
+                      onChangeValue={(v) => setMoveUInput(String(Number(v.toFixed(3))))}
                     />
-                  </label>
-                  <label className="flex items-center gap-1 bg-[#121418] border border-[#2b2e36] rounded px-1.5 h-7">
-                    <span className="text-[#3b82f6] font-bold">Y</span>
-                    <input
-                      type="number"
-                      step={0.05}
-                      data-testid="uv-move-v-input"
-                      value={moveVInput}
-                      onChange={(e) => setMoveVInput(e.target.value)}
-                      className="w-full bg-transparent text-right font-mono-tabular text-[#e4e6eb] outline-none"
+                  </div>
+                  <div className="flex flex-col gap-1 bg-[#121418] border border-[#2b2e36] rounded px-1.5 py-1">
+                    <label className="flex items-center gap-1">
+                      <span className="text-[#3b82f6] font-bold">Y</span>
+                      <input
+                        type="number"
+                        step={0.05}
+                        data-testid="uv-move-v-input"
+                        value={moveVInput}
+                        onChange={(e) => setMoveVInput(e.target.value)}
+                        className="w-full bg-transparent text-right font-mono-tabular text-[#e4e6eb] outline-none"
+                      />
+                    </label>
+                    <NumericSliderBar
+                      value={parseFloat(moveVInput) || 0}
+                      step={0.02}
+                      windowRadius={2}
+                      ariaLabel="Deslizador Mover UV Y"
+                      accentClassName="accent-[#3b82f6]"
+                      className="h-1.5"
+                      onChangeValue={(v) => setMoveVInput(String(Number(v.toFixed(3))))}
                     />
-                  </label>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -1347,24 +1395,35 @@ export const UVWorkspace = forwardRef<UVWorkspaceHandle, UVWorkspaceProps>(
                   <RotateCw className="w-3.5 h-3.5 text-[#5ecd6e]" />
                   <span>Rotar 2D (Grados °)</span>
                 </div>
-                <div className="flex items-center gap-1.5 text-[11px]">
-                  <input
-                    type="number"
-                    step={15}
-                    data-testid="uv-rotate-deg-input"
-                    value={rotateDegInput}
-                    onChange={(e) => setRotateDegInput(e.target.value)}
-                    className="flex-1 min-w-0 h-7 px-2 rounded bg-[#121418] border border-[#2b2e36] font-mono-tabular text-[#e4e6eb] outline-none text-right"
+                <div className="space-y-1.5 text-[11px]">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      step={15}
+                      data-testid="uv-rotate-deg-input"
+                      value={rotateDegInput}
+                      onChange={(e) => setRotateDegInput(e.target.value)}
+                      className="flex-1 min-w-0 h-7 px-2 rounded bg-[#121418] border border-[#2b2e36] font-mono-tabular text-[#e4e6eb] outline-none text-right"
+                    />
+                    <button
+                      type="button"
+                      data-testid="uv-apply-rotate"
+                      disabled={selectionBounds.count === 0}
+                      onClick={() => handleApplyRotate()}
+                      className="h-7 px-2.5 rounded bg-[#22252d] hover:bg-[#2c313b] disabled:opacity-40 border border-[#323640] font-semibold text-[#e4e6eb]"
+                    >
+                      Rotar
+                    </button>
+                  </div>
+                  <NumericSliderBar
+                    value={parseFloat(rotateDegInput) || 0}
+                    min={-360}
+                    max={360}
+                    step={5}
+                    ariaLabel="Deslizador Rotar UV grados"
+                    className="h-1.5"
+                    onChangeValue={(v) => setRotateDegInput(String(Math.round(v)))}
                   />
-                  <button
-                    type="button"
-                    data-testid="uv-apply-rotate"
-                    disabled={selectionBounds.count === 0}
-                    onClick={() => handleApplyRotate()}
-                    className="h-7 px-2.5 rounded bg-[#22252d] hover:bg-[#2c313b] disabled:opacity-40 border border-[#323640] font-semibold text-[#e4e6eb]"
-                  >
-                    Rotar
-                  </button>
                 </div>
                 <div className="grid grid-cols-4 gap-1">
                   {[-90, -45, 45, 90].map((deg) => (
@@ -1399,32 +1458,61 @@ export const UVWorkspace = forwardRef<UVWorkspaceHandle, UVWorkspaceProps>(
                   </button>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                  <label className="flex items-center gap-1 bg-[#121418] border border-[#2b2e36] rounded px-1.5 h-7">
-                    <span className="text-[#ef4444] font-bold">X</span>
-                    <input
-                      type="number"
-                      step={0.1}
-                      data-testid="uv-scale-x-input"
-                      value={scaleXInput}
-                      onChange={(e) => {
-                        setScaleXInput(e.target.value);
-                        if (scaleUniform) setScaleYInput(e.target.value);
+                  <div className="flex flex-col gap-1 bg-[#121418] border border-[#2b2e36] rounded px-1.5 py-1">
+                    <label className="flex items-center gap-1">
+                      <span className="text-[#ef4444] font-bold">X</span>
+                      <input
+                        type="number"
+                        step={0.1}
+                        data-testid="uv-scale-x-input"
+                        value={scaleXInput}
+                        onChange={(e) => {
+                          setScaleXInput(e.target.value);
+                          if (scaleUniform) setScaleYInput(e.target.value);
+                        }}
+                        className="w-full bg-transparent text-right font-mono-tabular text-[#e4e6eb] outline-none"
+                      />
+                    </label>
+                    <NumericSliderBar
+                      value={parseFloat(scaleXInput) || 1}
+                      min={0.05}
+                      step={0.05}
+                      windowRadius={2}
+                      ariaLabel="Deslizador Escalar UV X"
+                      accentClassName="accent-[#a78bfa]"
+                      className="h-1.5"
+                      onChangeValue={(v) => {
+                        const formatted = String(Number(v.toFixed(2)));
+                        setScaleXInput(formatted);
+                        if (scaleUniform) setScaleYInput(formatted);
                       }}
-                      className="w-full bg-transparent text-right font-mono-tabular text-[#e4e6eb] outline-none"
                     />
-                  </label>
-                  <label className="flex items-center gap-1 bg-[#121418] border border-[#2b2e36] rounded px-1.5 h-7">
-                    <span className="text-[#3b82f6] font-bold">Y</span>
-                    <input
-                      type="number"
-                      step={0.1}
-                      data-testid="uv-scale-y-input"
+                  </div>
+                  <div className="flex flex-col gap-1 bg-[#121418] border border-[#2b2e36] rounded px-1.5 py-1">
+                    <label className="flex items-center gap-1">
+                      <span className="text-[#3b82f6] font-bold">Y</span>
+                      <input
+                        type="number"
+                        step={0.1}
+                        data-testid="uv-scale-y-input"
+                        disabled={scaleUniform}
+                        value={scaleUniform ? scaleXInput : scaleYInput}
+                        onChange={(e) => setScaleYInput(e.target.value)}
+                        className="w-full bg-transparent text-right font-mono-tabular text-[#e4e6eb] outline-none disabled:opacity-50"
+                      />
+                    </label>
+                    <NumericSliderBar
+                      value={parseFloat(scaleUniform ? scaleXInput : scaleYInput) || 1}
+                      min={0.05}
+                      step={0.05}
+                      windowRadius={2}
                       disabled={scaleUniform}
-                      value={scaleUniform ? scaleXInput : scaleYInput}
-                      onChange={(e) => setScaleYInput(e.target.value)}
-                      className="w-full bg-transparent text-right font-mono-tabular text-[#e4e6eb] outline-none disabled:opacity-50"
+                      ariaLabel="Deslizador Escalar UV Y"
+                      accentClassName="accent-[#3b82f6]"
+                      className="h-1.5"
+                      onChangeValue={(v) => setScaleYInput(String(Number(v.toFixed(2))))}
                     />
-                  </label>
+                  </div>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -1515,6 +1603,7 @@ export const UVWorkspace = forwardRef<UVWorkspaceHandle, UVWorkspaceProps>(
                   textureDataUrl={active2DTextureUrl}
                   uvSubMode={uvSubMode}
                   screenModifiers={uvScreenModifiers}
+                  emulatedMouseButton={emulatedMouseButton}
                   onZoomChange={setZoomPercent}
                   onUvSubModeChange={setUvSubMode}
                   onToggleScreenModifier={handleToggleScreenModifier}

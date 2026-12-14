@@ -12,6 +12,7 @@ import {
   Eye,
   EyeOff,
   Folder,
+  Keyboard,
   Layers,
   Loader2,
   Lock,
@@ -51,6 +52,7 @@ import { SCULPT_BRUSH_DEFS } from '../core/mesh/sculptBrushes';
 import { LoopaSymbol } from '../components/BrandLogo';
 import { MaterialPreviewControls } from '../components/MaterialPreviewControls';
 import { SculptBrushThumbnail } from '../components/SculptBrushThumbnail';
+import { SculptQuickSlidersBar } from '../components/SculptQuickSlidersBar';
 import {
   CompanionBridgeClient,
   CompanionConnectionStatus,
@@ -58,6 +60,7 @@ import {
   loadSavedCompanionCredentials,
   resolvePairingInput,
 } from './bridgeClient';
+import { CompanionShortcutKeyboard } from './CompanionShortcutKeyboard';
 import { CompanionViewport } from './CompanionViewport';
 import type {
   CompanionCommandAction,
@@ -291,6 +294,7 @@ export default function CompanionApp() {
   >(loadVisiblePanelsByApp);
   const [viewerFullscreen, setViewerFullscreen] = useState(false);
   const [toolbarExpanded, setToolbarExpanded] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [linerTab, setLinerTab] = useState<CompanionLinerTab>('hierarchy');
   const [pairingInput, setPairingInput] = useState('');
   const [deviceName, setDeviceName] = useState('Mi Teléfono');
@@ -928,7 +932,7 @@ export default function CompanionApp() {
             aria-pressed={visiblePanels.includes('liner')}
             title={visiblePanels.includes('liner') ? 'Cerrar Liner' : 'Abrir Liner'}
             onClick={() => togglePanelVisibility('liner')}
-            className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold ${
+            className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap ${
               visiblePanels.includes('liner')
                 ? 'border-[#5ecd6e]/50 bg-[#16261a] text-[#5ecd6e]'
                 : 'border-[#323640] bg-[#22252d] text-[#cbd5e1] hover:bg-[#2c313b]'
@@ -936,6 +940,22 @@ export default function CompanionApp() {
           >
             <PanelRight className="h-4 w-4" />
             Liner
+          </button>
+          <button
+            type="button"
+            data-testid="companion-keyboard-toggle"
+            aria-label={keyboardVisible ? 'Ocultar teclado' : 'Mostrar teclado'}
+            aria-pressed={keyboardVisible}
+            title={keyboardVisible ? 'Ocultar teclado' : 'Mostrar teclado'}
+            onClick={() => setKeyboardVisible((prev) => !prev)}
+            className={`flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold whitespace-nowrap ${
+              keyboardVisible
+                ? 'border-[#5ecd6e]/50 bg-[#16261a] text-[#5ecd6e]'
+                : 'border-[#323640] bg-[#22252d] text-[#cbd5e1] hover:bg-[#2c313b]'
+            }`}
+          >
+            <Keyboard className="h-4 w-4" />
+            Teclado
           </button>
         </div>
 
@@ -1643,6 +1663,26 @@ export default function CompanionApp() {
                         })
                       }
                   />
+                  {(activeAppId === 'sculpt' ||
+                    snapshot.toolState.workMode === 'sculpt') && (
+                    <SculptQuickSlidersBar
+                      testIdPrefix="companion-sculpt-procreate"
+                      radius={snapshot.toolState.sculptSettings.radius}
+                      strength={snapshot.toolState.sculptSettings.strength}
+                      onChangeRadius={(radius) =>
+                        sendCommand({
+                          type: 'SET_SCULPT_SETTINGS',
+                          patch: { radius },
+                        })
+                      }
+                      onChangeStrength={(strength) =>
+                        sendCommand({
+                          type: 'SET_SCULPT_SETTINGS',
+                          patch: { strength },
+                        })
+                      }
+                    />
+                  )}
                 </div>
                 {!viewerFullscreen && visiblePanels.includes('liner') && (
                   <p className="shrink-0 px-1 text-[11px] text-[#8e95a2]">
@@ -2776,6 +2816,18 @@ export default function CompanionApp() {
           )}
         </main>
       </div>
+
+      <CompanionShortcutKeyboard
+        visible={keyboardVisible}
+        onHide={() => setKeyboardVisible(false)}
+        onTriggerShortcut={(key, modifiers) =>
+          sendCommand({
+            type: 'TRIGGER_SHORTCUT',
+            key,
+            modifiers,
+          })
+        }
+      />
 
     </div>
   );

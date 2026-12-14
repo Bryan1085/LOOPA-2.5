@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { getObjectMaterialSlotsSummary } from "../core/project/hierarchy";
-import { MaterialAsset, SceneObjectData, TouchModifierState } from "../core/project/types";
+import { EmulatedMouseButton, MaterialAsset, SceneObjectData, TouchModifierState } from "../core/project/types";
 import { normalizeMaterialNodeGraph } from "../core/materials/nodeGraph";
 import { MaterialNodeEditor } from "./MaterialNodeEditor";
 import { useMaterialWorkspaceSplit } from "./MaterialWorkspaceSplit";
@@ -18,6 +18,7 @@ interface MaterialNodeViewportProps {
     recordHistory?: boolean,
   ) => void;
   screenModifiers?: TouchModifierState;
+  emulatedMouseButton?: EmulatedMouseButton;
   onEffectiveModifiersChange?: (modifiers: TouchModifierState) => void;
   onUndo?: () => void;
   onRedo?: () => void;
@@ -31,6 +32,7 @@ export const MaterialNodeViewport: React.FC<MaterialNodeViewportProps> = ({
   onPushMaterialHistory,
   onUpdateMaterial,
   screenModifiers,
+  emulatedMouseButton = null,
   onEffectiveModifiersChange,
   onUndo,
   onRedo,
@@ -126,6 +128,7 @@ export const MaterialNodeViewport: React.FC<MaterialNodeViewportProps> = ({
             variant="canvas"
             toolbarStart={materialSelector}
             screenModifiers={screenModifiers}
+            emulatedMouseButton={emulatedMouseButton}
             onEffectiveModifiersChange={onEffectiveModifiersChange}
             onUndo={onUndo}
             onRedo={onRedo}

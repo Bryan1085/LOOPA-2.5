@@ -60,6 +60,7 @@ import {
 import type { ToolResetTarget } from '../state/useModelerStore';
 import { formatTimelapseBytes } from '../core/timelapse/timelapseStorage';
 import { LoopaFullLogo } from './BrandLogo';
+import { NumericSliderBar } from './NumericSliderBar';
 import { ProportionalIcon } from './ProportionalIcons';
 import { RadialActionIcon } from './RadialActionIcon';
 import { RadialSlotEditorModal } from './RadialSlotEditorModal';
@@ -456,7 +457,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   {selectedToolId === 'extrude' && (
                     <div className="space-y-3">
-                      <label className="block space-y-1">
+                      <label className="block space-y-1.5">
                         <span className="text-xs font-medium text-[#eceef2]">
                           Distancia predeterminada
                         </span>
@@ -474,6 +475,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             }
                           }}
                           className="w-full h-10 px-2.5 rounded-md bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular text-[#f3f4f6] focus:outline-none focus:border-[#5ecd6e]"
+                        />
+                        <NumericSliderBar
+                          value={settings.toolConfigs.extrude.defaultDistance}
+                          step={0.01}
+                          windowRadius={2}
+                          ariaLabel="Deslizador distancia predeterminada de Extrusión"
+                          onChangeValue={(v) =>
+                            onUpdateToolConfig('extrude', {
+                              defaultDistance: v,
+                            })
+                          }
                         />
                         <span className="block text-[10px] text-[#8e95a2]">
                           Acepta valores positivos o negativos sin límite artificial (por defecto: 0.01).
@@ -769,7 +781,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         />
                       </label>
 
-                      <label className="block space-y-1">
+                      <label className="block space-y-1.5">
                         <span className="text-xs font-medium text-[#eceef2]">
                           Profundidad predeterminada
                         </span>
@@ -784,6 +796,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             }
                           }}
                           className="w-full h-10 px-2.5 rounded-md bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular text-[#f3f4f6] focus:outline-none focus:border-[#5ecd6e]"
+                        />
+                        <NumericSliderBar
+                          value={settings.toolConfigs.inset.defaultDepth}
+                          step={0.05}
+                          windowRadius={2}
+                          ariaLabel="Deslizador profundidad predeterminada de Inset"
+                          onChangeValue={(v) =>
+                            onUpdateToolConfig('inset', { defaultDepth: v })
+                          }
                         />
                       </label>
 
@@ -880,7 +901,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   {selectedToolId === 'mergeByDistance' && (
                     <div className="space-y-3">
-                      <label className="block space-y-1">
+                      <label className="block space-y-1.5">
                         <span className="text-xs font-medium text-[#eceef2]">
                           Umbral de distancia predeterminado
                         </span>
@@ -900,6 +921,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             }
                           }}
                           className="w-full h-10 px-2.5 rounded-md bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular text-[#f3f4f6] focus:outline-none focus:border-[#5ecd6e]"
+                        />
+                        <NumericSliderBar
+                          value={
+                            settings.toolConfigs.mergeByDistance.defaultDistance
+                          }
+                          min={0.0001}
+                          max={0.5}
+                          step={0.001}
+                          ariaLabel="Deslizador umbral predeterminado de Fusión por Distancia"
+                          onChangeValue={(v) =>
+                            onUpdateToolConfig('mergeByDistance', {
+                              defaultDistance: v,
+                            })
+                          }
                         />
                         <span className="block text-[10px] text-[#8e95a2]">
                           Une automáticamente vértices separados por una distancia menor o igual a este valor.
@@ -1017,7 +1052,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         )}
                       </div>
 
-                      <label className="block space-y-1">
+                      <label className="block space-y-1.5">
                         <span className="text-xs font-medium text-[#eceef2]">
                           Paso de desplazamiento (Snap)
                         </span>
@@ -1033,6 +1068,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             }
                           }}
                           className="w-full h-10 px-2.5 rounded-md bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular text-[#f3f4f6] focus:outline-none focus:border-[#5ecd6e]"
+                        />
+                        <NumericSliderBar
+                          value={settings.snapTranslateStep}
+                          min={0.05}
+                          max={2}
+                          step={0.05}
+                          ariaLabel="Deslizador paso de desplazamiento"
+                          onChangeValue={(v) =>
+                            onUpdateSettings({ snapTranslateStep: v })
+                          }
                         />
                       </label>
                     </div>
@@ -1059,7 +1104,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         )}
                       </div>
 
-                      <label className="block space-y-1">
+                      <label className="block space-y-1.5">
                         <span className="text-xs font-medium text-[#eceef2]">
                           Ángulo de paso (°)
                         </span>
@@ -1075,6 +1120,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             }
                           }}
                           className="w-full h-10 px-2.5 rounded-md bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular text-[#f3f4f6] focus:outline-none focus:border-[#5ecd6e]"
+                        />
+                        <NumericSliderBar
+                          value={settings.snapRotateDeg}
+                          min={1}
+                          max={90}
+                          step={1}
+                          ariaLabel="Deslizador ángulo de paso"
+                          onChangeValue={(v) =>
+                            onUpdateSettings({ snapRotateDeg: v })
+                          }
                         />
                       </label>
                     </div>
@@ -1101,7 +1156,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         )}
                       </div>
 
-                      <label className="block space-y-1">
+                      <label className="block space-y-1.5">
                         <span className="text-xs font-medium text-[#eceef2]">
                           Paso de escala (Snap)
                         </span>
@@ -1117,6 +1172,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             }
                           }}
                           className="w-full h-10 px-2.5 rounded-md bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular text-[#f3f4f6] focus:outline-none focus:border-[#5ecd6e]"
+                        />
+                        <NumericSliderBar
+                          value={settings.snapScaleStep}
+                          min={0.05}
+                          max={1}
+                          step={0.05}
+                          ariaLabel="Deslizador paso de escala"
+                          onChangeValue={(v) =>
+                            onUpdateSettings({ snapScaleStep: v })
+                          }
                         />
                       </label>
                     </div>
@@ -1327,60 +1392,96 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {settings.snapEnabled && (
                 <div className="grid grid-cols-3 gap-2 pt-1">
-                  <label className="space-y-1">
-                    <span className="block text-[11px] text-[#9ca3af]">
-                      Paso Mover
-                    </span>
-                    <input
-                      type="number"
-                      step="0.05"
-                      min="0.05"
+                  <div className="space-y-1">
+                    <label className="block space-y-1">
+                      <span className="block text-[11px] text-[#9ca3af]">
+                        Paso Mover
+                      </span>
+                      <input
+                        type="number"
+                        step="0.05"
+                        min="0.05"
+                        value={settings.snapTranslateStep}
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value);
+                          if (!Number.isNaN(v) && v > 0) {
+                            onUpdateSettings({ snapTranslateStep: v });
+                          }
+                        }}
+                        className="w-full h-9 px-2 rounded bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular text-[#e4e6eb] outline-none"
+                      />
+                    </label>
+                    <NumericSliderBar
                       value={settings.snapTranslateStep}
-                      onChange={(e) => {
-                        const v = parseFloat(e.target.value);
-                        if (!Number.isNaN(v) && v > 0) {
-                          onUpdateSettings({ snapTranslateStep: v });
-                        }
-                      }}
-                      className="w-full h-9 px-2 rounded bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular text-[#e4e6eb] outline-none"
+                      min={0.05}
+                      max={2}
+                      step={0.05}
+                      ariaLabel="Deslizador Paso Mover"
+                      onChangeValue={(v) =>
+                        onUpdateSettings({ snapTranslateStep: v })
+                      }
                     />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="block text-[11px] text-[#9ca3af]">
-                      Ángulo (°)
-                    </span>
-                    <input
-                      type="number"
-                      step="5"
-                      min="1"
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block space-y-1">
+                      <span className="block text-[11px] text-[#9ca3af]">
+                        Ángulo (°)
+                      </span>
+                      <input
+                        type="number"
+                        step="5"
+                        min="1"
+                        value={settings.snapRotateDeg}
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value);
+                          if (!Number.isNaN(v) && v > 0) {
+                            onUpdateSettings({ snapRotateDeg: v });
+                          }
+                        }}
+                        className="w-full h-9 px-2 rounded bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular text-[#e4e6eb] outline-none"
+                      />
+                    </label>
+                    <NumericSliderBar
                       value={settings.snapRotateDeg}
-                      onChange={(e) => {
-                        const v = parseFloat(e.target.value);
-                        if (!Number.isNaN(v) && v > 0) {
-                          onUpdateSettings({ snapRotateDeg: v });
-                        }
-                      }}
-                      className="w-full h-9 px-2 rounded bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular text-[#e4e6eb] outline-none"
+                      min={1}
+                      max={90}
+                      step={1}
+                      ariaLabel="Deslizador Ángulo de Snap"
+                      onChangeValue={(v) =>
+                        onUpdateSettings({ snapRotateDeg: v })
+                      }
                     />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="block text-[11px] text-[#9ca3af]">
-                      Paso Escala
-                    </span>
-                    <input
-                      type="number"
-                      step="0.05"
-                      min="0.05"
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block space-y-1">
+                      <span className="block text-[11px] text-[#9ca3af]">
+                        Paso Escala
+                      </span>
+                      <input
+                        type="number"
+                        step="0.05"
+                        min="0.05"
+                        value={settings.snapScaleStep}
+                        onChange={(e) => {
+                          const v = parseFloat(e.target.value);
+                          if (!Number.isNaN(v) && v > 0) {
+                            onUpdateSettings({ snapScaleStep: v });
+                          }
+                        }}
+                        className="w-full h-9 px-2 rounded bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular text-[#e4e6eb] outline-none"
+                      />
+                    </label>
+                    <NumericSliderBar
                       value={settings.snapScaleStep}
-                      onChange={(e) => {
-                        const v = parseFloat(e.target.value);
-                        if (!Number.isNaN(v) && v > 0) {
-                          onUpdateSettings({ snapScaleStep: v });
-                        }
-                      }}
-                      className="w-full h-9 px-2 rounded bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular text-[#e4e6eb] outline-none"
+                      min={0.05}
+                      max={1}
+                      step={0.05}
+                      ariaLabel="Deslizador Paso Escala"
+                      onChangeValue={(v) =>
+                        onUpdateSettings({ snapScaleStep: v })
+                      }
                     />
-                  </label>
+                  </div>
                 </div>
               )}
 

@@ -71,7 +71,7 @@ describe("MaterialWorkspaceSplit", () => {
     const hideBtn = screen.getByTestId("material-toggle-3d-viewport");
     expect(hideBtn).toHaveAttribute("aria-label", "Ocultar visor 3D");
     expect(hideBtn.className).toContain("top-3");
-    expect(hideBtn.className).toContain("h-11");
+    expect(hideBtn.className).toContain("h-10");
 
     fireEvent.click(hideBtn);
 

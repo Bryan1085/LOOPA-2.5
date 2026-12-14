@@ -246,6 +246,56 @@ describe('LOOPA Companion Bridge 1.0 protocol & WebSocket server', () => {
         workMode: 'edit',
       }).ok,
     ).toBe(true);
+    expect(
+      validateCommandAction({
+        type: 'TRIGGER_SHORTCUT',
+        key: 'r',
+        modifiers: { ctrl: true, shift: false, alt: false },
+      }),
+    ).toEqual({
+      ok: true,
+      action: {
+        type: 'TRIGGER_SHORTCUT',
+        key: 'r',
+        modifiers: { ctrl: true, shift: false, alt: false },
+      },
+    });
+    expect(
+      validateCommandAction({
+        type: 'TRIGGER_SHORTCUT',
+        key: 'q',
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateCommandAction({
+        type: 'TRIGGER_SHORTCUT',
+        key: '[',
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateCommandAction({
+        type: 'TRIGGER_SHORTCUT',
+        key: 'Escape',
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateCommandAction({
+        type: 'TRIGGER_SHORTCUT',
+        key: ' ',
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateCommandAction({
+        type: 'TRIGGER_SHORTCUT',
+        key: '',
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateCommandAction({
+        type: 'TRIGGER_SHORTCUT',
+        key: 'InvalidKeyName',
+      }).ok,
+    ).toBe(false);
   });
 
   it('accepts Companion state messages containing a 3D preview payload', () => {

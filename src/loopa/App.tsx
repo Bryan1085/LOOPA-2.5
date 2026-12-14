@@ -19,6 +19,7 @@ import { handleIntegerFieldWheel } from './components/integerFieldWheel';
 import { LeftToolSidebar } from './components/LeftToolSidebar';
 import { LinerPanel } from './components/LinerPanel';
 import { MaterialWorkspace } from './components/MaterialWorkspace';
+import { MouseEmulationBar } from './components/MouseEmulationBar';
 import { NewProjectModal } from './components/NewProjectModal';
 import { ProjectGallery } from './components/ProjectGallery';
 import { ProjectModal, ProjectModalMode } from './components/ProjectModal';
@@ -31,6 +32,7 @@ import type {
   NodeEditorInteractionMode,
 } from './components/NodeEditorCanvas';
 import { SculptDualViewportSplit } from './components/SculptDualViewportSplit';
+import { SculptQuickSlidersBar } from './components/SculptQuickSlidersBar';
 import { SettingsModal, SettingsTabId } from './components/SettingsModal';
 import { TimelapseModal } from './components/TimelapseModal';
 import { SceneStatsInfo, TopBar, WorkspaceId } from './components/TopBar';
@@ -124,6 +126,10 @@ import {
 } from './core/project/hierarchy';
 import { useCompanionBridge } from './companion/useCompanionBridge';
 import type { CompanionRemoteToolHandlers } from './companion/useCompanionBridge';
+import type {
+  CompanionShortcutKey,
+  CompanionShortcutModifiers,
+} from './companion/protocol';
 import { ConnectedDevicesModal } from './components/ConnectedDevicesModal';
 import { ProjectSyncModal } from './components/ProjectSyncModal';
 import {
@@ -1495,8 +1501,291 @@ export default function App() {
         return true;
       },
       selectMaterial: setSelectedMaterialId,
+      triggerShortcut: (
+        key: CompanionShortcutKey,
+        modifiers: CompanionShortcutModifiers,
+      ) => {
+        const ctrlHeld = modifiers.ctrl;
+        const shiftHeld = modifiers.shift;
+        const altHeld = modifiers.alt;
+
+        if (
+          activeView === 'layout' &&
+          ctrlHeld &&
+          !shiftHeld &&
+          !altHeld &&
+          key === 'r'
+        ) {
+          numericTransformRef.current = null;
+          if (store.workMode === 'edit' && !store.operatorSession) {
+            store.startEditOperator('loop_cut');
+            return { ok: true, message: 'Atajo Ctrl+R: Loop Cut iniciado' };
+          }
+          store.showToast('Ctrl+R para Loop Cut solo en Modo Edición');
+          return { ok: false, error: 'Ctrl+R para Loop Cut solo en Modo Edición' };
+        }
+
+        if (
+          ctrlHeld &&
+          !altHeld &&
+          !shiftHeld &&
+          key === 'i' &&
+          activeView === 'layout'
+        ) {
+          store.invertSelection();
+          return { ok: true, message: 'Selección invertida' };
+        }
+
+        if (ctrlHeld && !altHeld && !shiftHeld && activeView === 'layout') {
+          if (key === 'b') {
+            numericTransformRef.current = null;
+            if (store.workMode === 'edit' && !store.operatorSession) {
+              store.startEditOperator('bevel');
+              return { ok: true, message: 'Atajo Ctrl+B: Biselar iniciado' };
+            }
+            store.showToast('Ctrl+B para biselar solo en Modo Edición');
+            return { ok: false, error: 'Ctrl+B para biselar solo en Modo Edición' };
+          }
+          if (key === 'j') {
+            numericTransformRef.current = null;
+            if (store.workMode === 'object') {
+              store.joinSelectedObjects();
+              return { ok: true, message: 'Objetos unidos' };
+            }
+            store.showToast('Ctrl+J para unir objetos solo en Modo Objeto');
+            return { ok: false, error: 'Ctrl+J para unir objetos solo en Modo Objeto' };
+          }
+        }
+
+        if (
+          ctrlHeld &&
+          !shiftHeld &&
+          !altHeld &&
+          key === 'a' &&
+          (activeView === 'layout' || activeView === 'materials')
+        ) {
+          store.applyObjectTransform();
+          return { ok: true, message: 'Transformación aplicada' };
+        }
+
+        if (shiftHeld && !ctrlHeld && !altHeld && key === 'a') {
+          if (activeView === 'layout') {
+            viewportRef.current?.openAddPrimitiveMenu();
+            return { ok: true, message: 'Menú de primitivas abierto' };
+          }
+          if (activeView === 'materials') {
+            store.createMaterial();
+            return { ok: true, message: 'Material creado' };
+          }
+          if (activeView === 'nodes') {
+            nodeWorkspaceRef.current?.openAddNodePopup();
+            return { ok: true, message: 'Añadir nodo abierto' };
+          }
+        }
+
+        if (ctrlHeld && key === 's') {
+          void store.saveProject();
+          return { ok: true, message: 'Proyecto guardado' };
+        }
+
+        if (key === '1' || key === '2' || key === '3') {
+          if (
+            !ctrlHeld &&
+            !shiftHeld &&
+            !altHeld &&
+            activeView === 'layout' &&
+            store.workMode === 'edit'
+          ) {
+            const editMode =
+              key === '1' ? 'vertex' : key === '2' ? 'edge' : 'face';
+            store.changeEditSelectionMode(editMode);
+            return { ok: true, message: `Modo ${editMode} activado` };
+          }
+          if (
+            !shiftHeld &&
+            !altHeld &&
+            (activeView === 'layout' ||
+              activeView === 'materials' ||
+              activeView === 'nodes')
+          ) {
+            const preset =
+              key === '1'
+                ? ctrlHeld
+                  ? 'left'
+                  : 'right'
+                : key === '2'
+                  ? ctrlHeld
+                    ? 'bottom'
+                    : 'top'
+                  : ctrlHeld
+                    ? 'front'
+                    : 'back';
+            viewportRef.current?.setCameraPreset(preset, true);
+            return { ok: true, message: `Vista ${preset}` };
+          }
+        }
+
+        if (activeView !== 'layout' && activeView !== 'materials') {
+          return { ok: true, message: `Atajo ${key.toUpperCase()} ejecutado` };
+        }
+
+        switch (key) {
+          case 'g': {
+            if (store.workMode === 'sculpt' || ctrlHeld || altHeld) break;
+            numericTransformRef.current = {
+              mode: 'move',
+              axis: null,
+              value: '',
+            };
+            const now = performance.now();
+            const isSecondG =
+              store.modalTransform?.mode === 'move' ||
+              now - lastGKeyTimeRef.current <= 450;
+            lastGKeyTimeRef.current = now;
+            if (
+              isSecondG &&
+              store.workMode === 'edit' &&
+              (store.editSelectionMode === 'vertex' ||
+                store.editSelectionMode === 'edge')
+            ) {
+              if (store.modalTransform?.source === 'keyboard') {
+                viewportRef.current?.cancelKeyboardTransform();
+                store.cancelModalTransform();
+              }
+              store.triggerGHoldSlide();
+              return { ok: true, message: 'Deslizar activado (GG)' };
+            }
+            store.triggerKeyboardTransform('move');
+            viewportRef.current?.startKeyboardTransform('move');
+            return { ok: true, message: 'Mover activado (G)' };
+          }
+          case 'r':
+            if (store.workMode === 'sculpt' || ctrlHeld || altHeld || shiftHeld) {
+              break;
+            }
+            numericTransformRef.current = {
+              mode: 'rotate',
+              axis: null,
+              value: '',
+            };
+            store.triggerKeyboardTransform('rotate');
+            viewportRef.current?.startKeyboardTransform('rotate');
+            return { ok: true, message: 'Rotar activado (R)' };
+          case 's':
+            if (store.workMode === 'sculpt' || ctrlHeld || altHeld || shiftHeld) {
+              break;
+            }
+            numericTransformRef.current = {
+              mode: 'scale',
+              axis: null,
+              value: '',
+            };
+            store.triggerKeyboardTransform('scale');
+            viewportRef.current?.startKeyboardTransform('scale');
+            return { ok: true, message: 'Escalar activado (S)' };
+          case 'e':
+            if (!ctrlHeld && !altHeld && store.workMode === 'edit' && !store.operatorSession) {
+              store.startEditOperator('extrude');
+              return { ok: true, message: 'Extruir iniciado (E)' };
+            }
+            break;
+          case 'i':
+            if (!ctrlHeld && !altHeld && store.workMode === 'edit' && !store.operatorSession) {
+              store.startEditOperator('inset');
+              return { ok: true, message: 'Inset iniciado (I)' };
+            }
+            break;
+          case 'b':
+            if (
+              !ctrlHeld &&
+              !altHeld &&
+              !shiftHeld &&
+              store.workMode === 'edit' &&
+              !store.operatorSession
+            ) {
+              store.startEditOperator('bevel');
+              return { ok: true, message: 'Biselar iniciado (B)' };
+            }
+            break;
+          case 'j':
+            if (
+              store.workMode === 'edit' &&
+              !store.operatorSession &&
+              !ctrlHeld &&
+              !altHeld
+            ) {
+              store.executeConnectVertexPath();
+              return { ok: true, message: 'Vértices conectados (J)' };
+            }
+            break;
+          case 'l':
+            if (
+              store.workMode === 'edit' &&
+              !store.operatorSession &&
+              !ctrlHeld &&
+              !altHeld &&
+              !shiftHeld
+            ) {
+              store.selectConnectedEditComponents(
+                viewportRef.current?.getHoveredComponentId() ?? undefined,
+              );
+              return { ok: true, message: 'Conectados seleccionados (L)' };
+            }
+            break;
+          case 'a':
+            if (ctrlHeld || store.operatorSession) break;
+            if (altHeld) {
+              if (store.workMode === 'edit') {
+                store.deselectAllEditComponents();
+              } else if (store.workMode === 'object') {
+                store.deselectAllSceneObjects();
+              }
+              return { ok: true, message: 'Deseleccionado (Alt+A)' };
+            }
+            if (!shiftHeld) {
+              if (store.workMode === 'edit') {
+                store.selectAllEditComponents();
+              } else if (store.workMode === 'object') {
+                store.selectAllSceneObjects();
+              }
+              return { ok: true, message: 'Todo seleccionado (A)' };
+            }
+            break;
+          case 'x':
+            if (!ctrlHeld && !altHeld && !shiftHeld) {
+              if (store.operatorSession?.config.type === 'extrude') {
+                const params = store.operatorSession.config.params;
+                store.updateOperatorConfig({
+                  type: 'extrude',
+                  params: {
+                    ...params,
+                    axis: params.axis === 'x' ? 'normal' : 'x',
+                  },
+                });
+                return { ok: true, message: 'Eje X alternado en Extruir' };
+              }
+              if (store.modalTransform || store.operatorSession) {
+                store.setAxisConstraint(
+                  store.axisConstraint === 'x' ? 'free' : 'x',
+                );
+                return { ok: true, message: 'Restricción en eje X alternada' };
+              }
+              if (store.workMode === 'edit') {
+                store.deleteSelectedEditComponents();
+                return { ok: true, message: 'Elementos eliminados (X)' };
+              }
+              if (store.workMode === 'object') {
+                store.deleteSelectedObjects();
+                return { ok: true, message: 'Objetos eliminados (X)' };
+              }
+            }
+            break;
+        }
+
+        return { ok: true, message: `Atajo ${key.toUpperCase()} ejecutado` };
+      },
     }),
-    [nodeInteractionMode, nodeSelectionCount, selectedMaterialId, uvQuickState],
+    [activeView, nodeInteractionMode, nodeSelectionCount, selectedMaterialId, store, uvQuickState],
   );
   const companionBridge = useCompanionBridge(
     store,
@@ -3053,6 +3342,7 @@ export default function App() {
                 void handleShareWithEcosystem('modeler');
               }}
               onQuickStateChange={setUvQuickState}
+              emulatedMouseButton={store.emulatedMouseButton}
             />
             {toolbarPrefs.linerVisible && (
               <div className="absolute inset-y-0 right-0 z-30 pointer-events-none">
@@ -3273,6 +3563,7 @@ export default function App() {
               onPushMaterialHistory={store.pushMaterialHistorySnapshot}
               onUpdateMaterial={store.updateMaterial}
               screenModifiers={store.screenModifiers}
+              emulatedMouseButton={store.emulatedMouseButton}
               onEffectiveModifiersChange={setMaterialNodeEffectiveMods}
               onUndo={() => store.undo(true)}
               onRedo={() => store.redo(true)}
@@ -3290,6 +3581,7 @@ export default function App() {
               objects={store.renderedObjects}
               materials={store.materials}
               screenModifiers={store.screenModifiers}
+              emulatedMouseButton={store.emulatedMouseButton}
               onEffectiveModifiersChange={setNodeEffectiveMods}
               interactionMode={nodeInteractionMode}
               onInteractionModeChange={setNodeInteractionMode}
@@ -3462,6 +3754,7 @@ export default function App() {
                   ? activeNgonSubdivAlert.faceIds
                   : []
               }
+              emulatedMouseButton={store.emulatedMouseButton}
             />
           }
         >
@@ -3623,6 +3916,7 @@ export default function App() {
               ? activeNgonSubdivAlert.faceIds
               : []
           }
+          emulatedMouseButton={store.emulatedMouseButton}
         />
         </SculptDualViewportSplit>
         </NodeWorkspaceSplit>
@@ -3808,6 +4102,45 @@ export default function App() {
               onOpenSettings={() => setSettingsModalTab('touch')}
             />
           )}
+
+        {activeView === 'layout' && store.workMode === 'sculpt' && (
+          <SculptQuickSlidersBar
+            radius={store.sculptSettings.radius}
+            strength={store.sculptSettings.strength}
+            onChangeRadius={(radius) => store.updateSculptSettings({ radius })}
+            onChangeStrength={(strength) => store.updateSculptSettings({ strength })}
+            boundsClassName={radialBoundsClass}
+            testIdPrefix="main-sculpt-procreate"
+          />
+        )}
+
+        {activeView !== 'gallery' && activeView !== 'timelapse' && (
+          <MouseEmulationBar
+            activeButton={store.emulatedMouseButton}
+            onToggleButton={(button) => {
+              if (
+                button === 'right' &&
+                activeView === 'layout' &&
+                store.workMode === 'edit'
+              ) {
+                if (store.modalTransform) {
+                  viewportRef.current?.cancelKeyboardTransform();
+                  store.cancelModalTransform();
+                  return;
+                }
+                if (store.emulatedMouseButton === 'right') {
+                  store.setEmulatedMouseButton(null);
+                }
+                viewportRef.current?.openLoopToolsMenu();
+                return;
+              }
+              store.toggleEmulatedMouseButton(button);
+            }}
+            boundsClassName={radialBoundsClass}
+            hasOperatorSession={Boolean(store.operatorSession)}
+            hasModalTransform={Boolean(store.modalTransform)}
+          />
+        )}
       </div>
 
       {/* LOOPA Ecosystem Landing Main Screen */}

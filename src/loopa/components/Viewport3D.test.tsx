@@ -7,6 +7,7 @@ import { Viewport3D, Viewport3DHandle } from "./Viewport3D";
 
 const viewportEngineMocks = vi.hoisted(() => ({
   setCameraPreset: vi.fn(),
+  hitTestObjectAt: vi.fn(() => "object-1"),
   hitTestEditComponentAt: vi.fn(() => "edge-42"),
   beginKeyboardTransform: vi.fn(() => true),
   confirmKeyboardTransform: vi.fn(),
@@ -20,6 +21,7 @@ vi.mock("../engine/ViewportEngine", () => ({
     syncScene = vi.fn();
     dispose = vi.fn();
     setCameraPreset = viewportEngineMocks.setCameraPreset;
+    hitTestObjectAt = viewportEngineMocks.hitTestObjectAt;
     hitTestEditComponentAt = viewportEngineMocks.hitTestEditComponentAt;
     focusSelected = vi.fn();
     setOrbitFromDelta = vi.fn();
@@ -348,6 +350,75 @@ describe("Viewport3D modifier combo menu guard", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Seleccionar Loop" }));
       expect(onSelectEdgeTopology).toHaveBeenCalledWith("loop", "edge-42");
+    });
+
+    it("opens Loop Tools immediately when openLoopToolsMenu is invoked (emulated right click button in edit mode)", () => {
+      const ref = createRef<Viewport3DHandle>();
+      const onSelectEdgeTopology = vi.fn();
+      render(
+        <Viewport3D
+          {...createViewportProps({
+            workMode: "edit",
+            editSelectionMode: "edge",
+            selectedComponentIds: new Set(["edge-7"]),
+            onSelectEdgeTopology,
+          })}
+          ref={ref}
+        />,
+      );
+
+      act(() => {
+        ref.current?.openLoopToolsMenu();
+      });
+
+      expect(screen.getByText("Loop Tools")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Circular selección" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Seleccionar Loop" }));
+      expect(onSelectEdgeTopology).toHaveBeenCalledWith("loop", "edge-7");
+    });
+
+    it("opens default object context menu on right-click in object mode but suppresses it after right-drag pan", () => {
+      const onSelectObject = vi.fn();
+      const { container } = render(
+        <Viewport3D
+          {...createViewportProps({
+            workMode: "object",
+            onSelectObject,
+          })}
+        />,
+      );
+      const viewport = container.querySelector("main > div > div");
+      expect(viewport).not.toBeNull();
+
+      // Right-drag pan in object mode -> suppresses context menu
+      fireEvent.pointerDown(viewport!, {
+        pointerId: 1,
+        pointerType: "mouse",
+        button: 2,
+        clientX: 100,
+        clientY: 100,
+      });
+      fireEvent.pointerMove(viewport!, {
+        pointerId: 1,
+        pointerType: "mouse",
+        button: 2,
+        clientX: 130,
+        clientY: 120,
+      });
+      fireEvent.contextMenu(viewport!, { clientX: 130, clientY: 120 });
+      expect(onSelectObject).not.toHaveBeenCalled();
+
+      // Static right-click in object mode -> opens default menu and selects hit object
+      fireEvent.pointerDown(viewport!, {
+        pointerId: 2,
+        pointerType: "mouse",
+        button: 2,
+        clientX: 100,
+        clientY: 100,
+      });
+      fireEvent.contextMenu(viewport!, { clientX: 101, clientY: 101 });
+      expect(onSelectObject).toHaveBeenCalledWith("object-1");
     });
   });
 

@@ -52,6 +52,7 @@ import {
 import {
   AxisConstraint,
   CameraProjection,
+  EmulatedMouseButton,
   LightData,
   MaterialAsset,
   ModelerSettings,
@@ -550,6 +551,7 @@ export class ViewportEngine {
   // Centralized Touch & Pointer Gesture Manager
   private gestureManager: TouchGestureManager;
   private suppressOrbitForContextPress = false;
+  private emulatedMouseButton: EmulatedMouseButton = null;
 
   // Render loop / transition
   private frameId = 0;
@@ -1115,6 +1117,9 @@ export class ViewportEngine {
         }
       },
       onLongPress: (clientX, clientY, pointerType) => {
+        this.handleLongPressContext(clientX, clientY, pointerType);
+      },
+      onEmulatedRightClick: (clientX, clientY, pointerType) => {
         this.handleLongPressContext(clientX, clientY, pointerType);
       },
       onBoxSelectStart: (rect, modifiers, shiftKey) => {
@@ -1949,12 +1954,30 @@ export class ViewportEngine {
     }
   };
 
+  private syncOrbitMouseButtonsAndTouches(): void {
+    if (this.emulatedMouseButton === 'right') {
+      this.orbitControls.mouseButtons.LEFT = THREE.MOUSE.PAN;
+      this.orbitControls.touches = {
+        ONE: THREE.TOUCH.PAN,
+        TWO: THREE.TOUCH.DOLLY_PAN,
+      };
+    } else {
+      this.orbitControls.mouseButtons.LEFT = THREE.MOUSE.ROTATE;
+      this.orbitControls.touches = {
+        ONE: this.cameraRotationLocked ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE,
+        TWO: THREE.TOUCH.DOLLY_PAN,
+      };
+    }
+  }
+
   private syncTouchNavigationFlags(
     activePointers: ReadonlyMap<number, TrackedPointer>,
     modifiers: TouchModifierState = EMPTY_MODIFIER_STATE,
     isBoxSelectBlocking = false,
   ): void {
     this.isBoxSelectBlocking = isBoxSelectBlocking;
+    this.syncOrbitMouseButtonsAndTouches();
+
     const isShiftMiddlePan =
       modifiers.shift &&
       activePointers.size === 1 &&
@@ -1990,6 +2013,16 @@ export class ViewportEngine {
       return;
     }
 
+    if (
+      this.emulatedMouseButton === 'right' &&
+      this.workMode === 'edit' &&
+      activePointers.size === 1
+    ) {
+      this.orbitControls.enabled = false;
+      this.orbitControls.enableRotate = false;
+      return;
+    }
+
     if (activePointers.size > 1 && this.loopCutSlidePointerId !== null) {
       this.loopCutSlidePointerId = null;
     }
@@ -2013,11 +2046,7 @@ export class ViewportEngine {
     this.orbitControls.enableRotate =
       !this.cameraRotationLocked && !slideBlockingOrbit && touchCfg.oneFingerOrbit;
     this.orbitControls.enableZoom = touchCfg.twoFingerPinchZoom;
-    this.orbitControls.enablePan = touchCfg.twoFingerPan;
-    this.orbitControls.touches = {
-      ONE: this.cameraRotationLocked ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE,
-      TWO: THREE.TOUCH.DOLLY_PAN,
-    };
+    this.orbitControls.enablePan = touchCfg.twoFingerPan || this.emulatedMouseButton === 'right';
     this.orbitControls.enabled = !this.isAnyTransformDragging();
   }
 
@@ -4570,6 +4599,7 @@ export class ViewportEngine {
     highlightedNgonFaceIds?: string[];
     sculptSettings?: SculptSettings;
     viewportProfile?: ViewportProfile;
+    emulatedMouseButton?: EmulatedMouseButton;
   }): void {
     if (
       params.modalCancelNonce !== undefined &&
@@ -4590,6 +4620,8 @@ export class ViewportEngine {
       this.slideSessionVertexSlidePlan = null;
     }
     this.cameraRotationLocked = Boolean(params.cameraRotationLocked);
+    this.emulatedMouseButton = params.emulatedMouseButton ?? null;
+    this.gestureManager.setEmulatedMouseButton(this.emulatedMouseButton);
 
     this.virtualModifiers = params.virtualModifiers
       ? { ...params.virtualModifiers }
@@ -4672,10 +4704,7 @@ export class ViewportEngine {
     }
     this.orbitControls.enableRotate =
       !this.cameraRotationLocked && !(this.loopCutPreviewMode && this.loopCutSlideActive);
-    this.orbitControls.touches = {
-      ONE: this.cameraRotationLocked ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE,
-      TWO: THREE.TOUCH.DOLLY_PAN,
-    };
+    this.syncOrbitMouseButtonsAndTouches();
     if (params.mergeCursorPosition && params.workMode === 'edit') {
       this.mergeCursorMarker.position.set(...params.mergeCursorPosition);
       this.mergeCursorMarker.visible = true;
@@ -7141,6 +7170,19 @@ export class ViewportEngine {
       this.lastAnimTime = performance.now();
       this.requestRender();
     }
+  }
+
+  public hitTestObjectAt(clientX: number, clientY: number): string | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (
+      clientX < rect.left ||
+      clientX > rect.right ||
+      clientY < rect.top ||
+      clientY > rect.bottom
+    ) {
+      return null;
+    }
+    return this.hitTestObject(clientX, clientY, 'mouse');
   }
 
   public hitTestEditComponentAt(clientX: number, clientY: number): string | null {

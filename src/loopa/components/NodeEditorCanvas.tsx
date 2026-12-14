@@ -77,12 +77,14 @@ import {
   normalizeGeometrySelectionMode,
 } from '../core/nodes/selectionUtils';
 import type {
+  EmulatedMouseButton,
   MaterialAsset,
   SceneObjectData,
   TouchModifierState,
 } from '../core/project/types';
 import { useNodeWorkspaceSplit } from './NodeWorkspaceSplit';
 import { NumericFieldInput } from './NumericFieldInput';
+import { NumericSliderBar } from './NumericSliderBar';
 
 export type NodeEditorInteractionMode = 'select' | 'move' | 'connect' | 'cut';
 
@@ -106,11 +108,13 @@ interface NodeEditorCanvasProps {
   onChange: (graph: ProceduralNodeGraph) => void;
   onBeginEdit: () => void;
   screenModifiers?: TouchModifierState;
+  emulatedMouseButton?: EmulatedMouseButton;
   onEffectiveModifiersChange?: (modifiers: TouchModifierState) => void;
   interactionMode?: NodeEditorInteractionMode;
   onInteractionModeChange?: (mode: NodeEditorInteractionMode) => void;
   onSelectionCountChange?: (count: number) => void;
   onOpenCustomNodeCreator?: (customNodeId: string) => void;
+  onOpenNodeCreator?: () => void;
   simulationPlaying?: boolean;
   simulationTime?: number;
   simulationFrame?: number;
@@ -279,31 +283,57 @@ const VectorParamRows: React.FC<VectorParamRowsProps> = ({
       {!connected && (
         <div className="grid grid-cols-3 gap-1">
           {axes.map((axis, idx) => (
-            <label key={axis} className="flex items-center gap-0.5">
-              <span
-                className={`text-[9px] font-bold ${
-                  idx === 0
-                    ? 'text-[#f87171]'
-                    : idx === 1
-                      ? 'text-[#4ade80]'
-                      : 'text-[#60a5fa]'
-                }`}
-              >
-                {axis}
-              </span>
-              <NumericFieldInput
+            <div key={axis} className="flex flex-col gap-0.5">
+              <label className="flex items-center gap-0.5">
+                <span
+                  className={`text-[9px] font-bold ${
+                    idx === 0
+                      ? 'text-[#f87171]'
+                      : idx === 1
+                        ? 'text-[#4ade80]'
+                        : 'text-[#60a5fa]'
+                  }`}
+                >
+                  {axis}
+                </span>
+                <NumericFieldInput
+                  value={arr[idx]}
+                  decimals={spec.decimals ?? 2}
+                  ariaLabel={`${label} ${axis}`}
+                  onCommit={(val) => {
+                    onBeginEdit();
+                    const next: [number, number, number] = [...arr];
+                    next[idx] = val;
+                    onChange(next);
+                  }}
+                  className="h-5 w-full min-w-0 rounded border border-[#2f3440] bg-[#121418] px-1 text-right text-[10px] text-[#e2e8f0] outline-none focus:border-[#38bdf8]"
+                />
+              </label>
+              <NumericSliderBar
                 value={arr[idx]}
-                decimals={spec.decimals ?? 2}
-                ariaLabel={`${label} ${axis}`}
-                onCommit={(val) => {
-                  onBeginEdit();
+                step={spec.step ?? 0.05}
+                windowRadius={
+                  typeof spec.min === 'number' && typeof spec.max === 'number'
+                    ? Math.max(2, (spec.max - spec.min) / 2)
+                    : 5
+                }
+                ariaLabel={`Deslizador ${label} ${axis}`}
+                accentClassName={
+                  idx === 0
+                    ? 'accent-[#f87171]'
+                    : idx === 1
+                      ? 'accent-[#4ade80]'
+                      : 'accent-[#60a5fa]'
+                }
+                className="h-1.5"
+                onChangeValue={(val, isFirst) => {
+                  if (isFirst) onBeginEdit();
                   const next: [number, number, number] = [...arr];
                   next[idx] = val;
                   onChange(next);
                 }}
-                className="h-5 w-full min-w-0 rounded border border-[#2f3440] bg-[#121418] px-1 text-right text-[10px] text-[#e2e8f0] outline-none focus:border-[#38bdf8]"
               />
-            </label>
+            </div>
           ))}
         </div>
       )}
@@ -324,11 +354,13 @@ export const NodeEditorCanvas = forwardRef<
       onChange,
       onBeginEdit,
       screenModifiers,
+      emulatedMouseButton = null,
       onEffectiveModifiersChange,
       interactionMode = 'select',
       onInteractionModeChange,
       onSelectionCountChange,
       onOpenCustomNodeCreator,
+      onOpenNodeCreator,
       simulationPlaying = false,
       simulationTime = 0,
       simulationFrame = 0,
@@ -1777,6 +1809,16 @@ export const NodeEditorCanvas = forwardRef<
       event: React.PointerEvent<HTMLElement>,
       node: ProceduralNodeItem,
     ) => {
+      const isPrimaryOrTouch = event.pointerType !== 'mouse' || event.button === 0;
+      const effectiveButton =
+        isPrimaryOrTouch && emulatedMouseButton === 'right'
+          ? 2
+          : isPrimaryOrTouch && emulatedMouseButton === 'left'
+            ? 0
+            : event.button;
+      if (effectiveButton === 2) {
+        return;
+      }
       if (spacePressed || effectiveShift || activePointersRef.current.size > 0) {
         return;
       }
@@ -2058,15 +2100,24 @@ export const NodeEditorCanvas = forwardRef<
       const shiftActive = isShiftActiveForEvent(event);
 
       if (isInteractiveControl) return;
+      const isPrimaryOrTouch = event.pointerType !== 'mouse' || event.button === 0;
+      const effectiveButton =
+        isPrimaryOrTouch && emulatedMouseButton === 'right'
+          ? 2
+          : isPrimaryOrTouch && emulatedMouseButton === 'left'
+            ? 0
+            : event.button;
+
       if (
         isNodeCard &&
         !spacePressed &&
         !shiftActive &&
-        activePointersRef.current.size === 0
+        activePointersRef.current.size === 0 &&
+        effectiveButton !== 2
       ) {
         return;
       }
-      if (event.button !== 0 && event.button !== 1) return;
+      if (effectiveButton !== 0 && effectiveButton !== 1 && effectiveButton !== 2) return;
 
       if (!isNodeCard) {
         setSpawnPopup(null);
@@ -2145,7 +2196,7 @@ export const NodeEditorCanvas = forwardRef<
 
       if (multiTouchRef.current) return;
 
-      if (shiftActive && !spacePressed && event.button === 0) {
+      if (shiftActive && !spacePressed && effectiveButton === 0) {
         const point = clientToCanvas(event.clientX, event.clientY);
         if (!isNodeCard) {
           event.preventDefault();
@@ -2165,7 +2216,7 @@ export const NodeEditorCanvas = forwardRef<
         return;
       }
 
-      if (isNodeCard && !spacePressed) return;
+      if (isNodeCard && !spacePressed && effectiveButton !== 2) return;
 
       event.preventDefault();
       setPendingConnectSocket(null);
@@ -2176,7 +2227,7 @@ export const NodeEditorCanvas = forwardRef<
       if (
         !spacePressed &&
         interactionMode !== 'move' &&
-        event.button === 0 &&
+        effectiveButton === 0 &&
         prevTap &&
         now - prevTap.time <= 380 &&
         Math.hypot(
@@ -2209,10 +2260,10 @@ export const NodeEditorCanvas = forwardRef<
         return;
       }
 
-      if (!spacePressed && !shiftActive && !additive && interactionMode !== 'move') {
+      if (!spacePressed && !shiftActive && !additive && interactionMode !== 'move' && effectiveButton === 0) {
         setSelectedNodeIds(new Set());
       }
-      if (!spacePressed && event.button === 0 && interactionMode !== 'move') {
+      if (!spacePressed && effectiveButton === 0 && interactionMode !== 'move') {
         emptyTapCandidateRef.current = {
           time: now,
           clientX: event.clientX,
@@ -2230,7 +2281,7 @@ export const NodeEditorCanvas = forwardRef<
         panY: panRef.current.y,
       };
 
-      if (!spacePressed && !shiftActive && event.button === 0) {
+      if (!spacePressed && !shiftActive && effectiveButton === 0) {
         clearHoldTimer();
         const holdPointerId = event.pointerId;
         const holdClientX = event.clientX;
@@ -2908,25 +2959,47 @@ export const NodeEditorCanvas = forwardRef<
                     ['vertices_z', 'VZ', vz],
                   ] as const
                 ).map(([key, lbl, spec]) => (
-                  <label key={key} className="space-y-0.5">
-                    <span className="block text-[9px] text-[#9aa3b2]">{lbl}</span>
-                    <NumericFieldInput
-                      value={Number(p[key] ?? 2)}
-                      decimals={0}
-                      disabled={isConnected(key)}
-                      ariaLabel={`Cube ${lbl}`}
-                      onCommit={(val) => {
-                        onBeginEdit();
-                        updateNodeParams(node.id, {
-                          [key]: Math.max(
-                            spec.clampMin ?? 2,
-                            Math.min(spec.clampMax ?? 24, Math.round(val)),
-                          ),
-                        });
-                      }}
-                      className="h-5 w-full rounded border border-[#2f3440] bg-[#121418] px-1 text-right text-[10px] text-[#e2e8f0] outline-none focus:border-[#38bdf8]"
-                    />
-                  </label>
+                  <div key={key} className="space-y-0.5">
+                    <label className="block space-y-0.5">
+                      <span className="block text-[9px] text-[#9aa3b2]">{lbl}</span>
+                      <NumericFieldInput
+                        value={Number(p[key] ?? 2)}
+                        decimals={0}
+                        disabled={isConnected(key)}
+                        ariaLabel={`Cube ${lbl}`}
+                        onCommit={(val) => {
+                          onBeginEdit();
+                          updateNodeParams(node.id, {
+                            [key]: Math.max(
+                              spec.clampMin ?? 2,
+                              Math.min(spec.clampMax ?? 24, Math.round(val)),
+                            ),
+                          });
+                        }}
+                        className="h-5 w-full rounded border border-[#2f3440] bg-[#121418] px-1 text-right text-[10px] text-[#e2e8f0] outline-none focus:border-[#38bdf8]"
+                      />
+                    </label>
+                    {!isConnected(key) && (
+                      <NumericSliderBar
+                        value={Number(p[key] ?? 2)}
+                        min={spec.clampMin ?? 2}
+                        max={spec.clampMax ?? 24}
+                        step={1}
+                        ariaLabel={`Deslizador Cube ${lbl}`}
+                        accentClassName="accent-[#38bdf8]"
+                        className="h-1.5"
+                        onChangeValue={(val, isFirst) => {
+                          if (isFirst) onBeginEdit();
+                          updateNodeParams(node.id, {
+                            [key]: Math.max(
+                              spec.clampMin ?? 2,
+                              Math.min(spec.clampMax ?? 24, Math.round(val)),
+                            ),
+                          });
+                        }}
+                      />
+                    )}
+                  </div>
                 ))}
               </div>
             </div>
@@ -3134,25 +3207,47 @@ export const NodeEditorCanvas = forwardRef<
                           ['vertices_z', 'VZ', vz],
                         ] as const
                       ).map(([key, lbl, spec]) => (
-                        <label key={key} className="space-y-0.5">
-                          <span className="block text-[9px] text-[#9aa3b2]">{lbl}</span>
-                          <NumericFieldInput
-                            value={Number(p[key] ?? 2)}
-                            decimals={0}
-                            disabled={isConnected(key)}
-                            ariaLabel={`Primitive Cube ${lbl}`}
-                            onCommit={(val) => {
-                              onBeginEdit();
-                              updateNodeParams(node.id, {
-                                [key]: Math.max(
-                                  spec.clampMin ?? 2,
-                                  Math.min(spec.clampMax ?? 24, Math.round(val)),
-                                ),
-                              });
-                            }}
-                            className="h-5 w-full rounded border border-[#2f3440] bg-[#121418] px-1 text-right text-[10px] text-[#e2e8f0] outline-none focus:border-[#38bdf8]"
-                          />
-                        </label>
+                        <div key={key} className="space-y-0.5">
+                          <label className="block space-y-0.5">
+                            <span className="block text-[9px] text-[#9aa3b2]">{lbl}</span>
+                            <NumericFieldInput
+                              value={Number(p[key] ?? 2)}
+                              decimals={0}
+                              disabled={isConnected(key)}
+                              ariaLabel={`Primitive Cube ${lbl}`}
+                              onCommit={(val) => {
+                                onBeginEdit();
+                                updateNodeParams(node.id, {
+                                  [key]: Math.max(
+                                    spec.clampMin ?? 2,
+                                    Math.min(spec.clampMax ?? 24, Math.round(val)),
+                                  ),
+                                });
+                              }}
+                              className="h-5 w-full rounded border border-[#2f3440] bg-[#121418] px-1 text-right text-[10px] text-[#e2e8f0] outline-none focus:border-[#38bdf8]"
+                            />
+                          </label>
+                          {!isConnected(key) && (
+                            <NumericSliderBar
+                              value={Number(p[key] ?? 2)}
+                              min={spec.clampMin ?? 2}
+                              max={spec.clampMax ?? 24}
+                              step={1}
+                              ariaLabel={`Deslizador Primitive Cube ${lbl}`}
+                              accentClassName="accent-[#38bdf8]"
+                              className="h-1.5"
+                              onChangeValue={(val, isFirst) => {
+                                if (isFirst) onBeginEdit();
+                                updateNodeParams(node.id, {
+                                  [key]: Math.max(
+                                    spec.clampMin ?? 2,
+                                    Math.min(spec.clampMax ?? 24, Math.round(val)),
+                                  ),
+                                });
+                              }}
+                            />
+                          )}
+                        </div>
                       ))}
                     </div>
                   </div>
@@ -5272,6 +5367,16 @@ export const NodeEditorCanvas = forwardRef<
               </button>
               <button
                 type="button"
+                data-testid="open-node-creator-btn"
+                onClick={() => onOpenNodeCreator?.()}
+                title="Abrir Node Creator"
+                className="flex h-8 items-center gap-1 rounded border border-[#38bdf8]/70 bg-[#15202b] px-2 text-[10px] text-[#e0f2fe] hover:border-[#38bdf8] hover:bg-[#1e2f40] hover:text-white"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#38bdf8]" />
+                <span className="hidden md:inline">Node Creator</span>
+              </button>
+              <button
+                type="button"
                 onClick={organizeNodes}
                 title="Organizar nodos automáticamente"
                 className="flex h-8 items-center gap-1 rounded border border-[#2f3440] bg-[#181b22] px-2 text-[10px] text-[#cbd5e1] hover:border-[#38bdf8] hover:text-white"
@@ -5668,6 +5773,7 @@ export const NodeEditorCanvas = forwardRef<
           onPointerMove={moveCanvasPointer}
           onPointerUp={finishCanvasPointer}
           onPointerCancel={finishCanvasPointer}
+          onContextMenu={(e) => e.preventDefault()}
           onKeyDown={handleCanvasKeyDown}
           onKeyUp={(e) => {
             if (e.key === ' ') setSpacePressed(false);

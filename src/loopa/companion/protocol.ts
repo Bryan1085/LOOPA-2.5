@@ -195,6 +195,29 @@ export interface CompanionDeviceInfo {
 
 export type CompanionEditOperator = EditOperatorType;
 
+export const COMPANION_NAMED_KEYBOARD_KEYS = [
+  'Escape',
+  'Tab',
+  'Enter',
+  'Backspace',
+  'Delete',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+] as const;
+
+export type CompanionNamedKeyboardKey =
+  (typeof COMPANION_NAMED_KEYBOARD_KEYS)[number];
+
+export type CompanionShortcutKey = string;
+
+export interface CompanionShortcutModifiers {
+  ctrl: boolean;
+  shift: boolean;
+  alt: boolean;
+}
+
 export type CompanionCommandAction =
   | {
       type: 'SELECT_OBJECT';
@@ -379,6 +402,11 @@ export type CompanionCommandAction =
       modifierId: string;
     }
   | {
+      type: 'TRIGGER_SHORTCUT';
+      key: CompanionShortcutKey;
+      modifiers?: Partial<CompanionShortcutModifiers>;
+    }
+  | {
       type: 'RESYNC_REQUEST';
     };
 
@@ -482,6 +510,7 @@ export const ALLOWED_COMPANION_COMMANDS = new Set<CompanionCommandAction['type']
   'ADD_MODIFIER',
   'UPDATE_MODIFIER',
   'REMOVE_MODIFIER',
+  'TRIGGER_SHORTCUT',
   'RESYNC_REQUEST',
 ]);
 
@@ -546,6 +575,25 @@ const VALID_UV_PROJECTIONS = new Set([
   'view',
 ]);
 const VALID_NODE_INTERACTION_MODES = new Set(['select', 'move', 'connect', 'cut']);
+const VALID_NAMED_KEYBOARD_KEY_MAP = new Map<string, CompanionNamedKeyboardKey>(
+  COMPANION_NAMED_KEYBOARD_KEYS.map((key) => [key.toLowerCase(), key]),
+);
+
+export function normalizeCompanionKeyboardKey(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length === 0) return null;
+  if (raw === ' ') return ' ';
+  const named = VALID_NAMED_KEYBOARD_KEY_MAP.get(raw.trim().toLowerCase());
+  if (named) return named;
+  if (raw.length === 1) {
+    const code = raw.charCodeAt(0);
+    if (code >= 32 && code <= 126) return raw;
+  }
+  return null;
+}
+
+export function isValidCompanionKeyboardKey(raw: unknown): raw is string {
+  return normalizeCompanionKeyboardKey(raw) !== null;
+}
 
 export function createCompanionMessageId(prefix = 'msg'): string {
   const randomPart =
@@ -1282,6 +1330,29 @@ export function validateCommandAction(
       return {
         ok: true,
         action: { type: 'REMOVE_MODIFIER', objectId, modifierId },
+      };
+    }
+
+    case 'TRIGGER_SHORTCUT': {
+      const normalizedKey = normalizeCompanionKeyboardKey(candidate.key);
+      if (!normalizedKey) {
+        return { ok: false, error: 'Tecla no válida.' };
+      }
+      const rawModifiers =
+        candidate.modifiers && typeof candidate.modifiers === 'object'
+          ? (candidate.modifiers as Record<string, unknown>)
+          : {};
+      return {
+        ok: true,
+        action: {
+          type: 'TRIGGER_SHORTCUT',
+          key: normalizedKey,
+          modifiers: {
+            ctrl: rawModifiers.ctrl === true,
+            shift: rawModifiers.shift === true,
+            alt: rawModifiers.alt === true,
+          },
+        },
       };
     }
 

@@ -23,6 +23,7 @@ import {
   EditOperatorSession,
   EditOperatorType,
 } from '../state/useModelerStore';
+import { NumericSliderBar } from './NumericSliderBar';
 
 interface EditOperatorBarProps {
   session: EditOperatorSession;
@@ -508,10 +509,28 @@ export const EditOperatorBar: React.FC<EditOperatorBarProps> = ({
                   params: { ...config.params, width },
                 }),
             )}
-            <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-medium text-[#b4bac4] whitespace-nowrap mr-0.5">
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-medium text-[#b4bac4] whitespace-nowrap">
                 Segmentos
               </span>
+              <input
+                type="range"
+                aria-label="Deslizador Segmentos"
+                min={1}
+                max={5}
+                step={1}
+                value={Math.max(1, Math.min(5, config.params.segments))}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    type: 'bevel',
+                    params: {
+                      ...config.params,
+                      segments: Number.parseInt(e.target.value, 10),
+                    },
+                  })
+                }
+                className="w-20 accent-[#5ecd6e] cursor-pointer"
+              />
               {renderIntegerField(
                 'Segmentos',
                 config.params.segments,
@@ -558,6 +577,70 @@ export const EditOperatorBar: React.FC<EditOperatorBarProps> = ({
           </>
         )}
 
+        {config.type === 'circle' && (
+          <>
+            <div className="flex items-center gap-2 min-w-[215px]">
+              <span className="text-[11px] font-medium text-[#b4bac4] whitespace-nowrap">
+                Escala
+              </span>
+              <input
+                type="range"
+                aria-label="Deslizador Escala"
+                min={0.1}
+                max={3}
+                step={0.05}
+                value={Math.max(0.1, Math.min(3, config.params.scale))}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    type: 'circle',
+                    params: { scale: Math.max(0.05, parseFloat(e.target.value)) },
+                  })
+                }
+                className="w-24 accent-[#5ecd6e] cursor-pointer"
+              />
+              <input
+                type="number"
+                aria-label="Escala"
+                min={0.05}
+                step={0.05}
+                value={Number(config.params.scale.toFixed(3))}
+                onChange={(e) => {
+                  const parsed = parseFloat(e.target.value);
+                  if (Number.isFinite(parsed)) {
+                    onUpdateConfig({
+                      type: 'circle',
+                      params: { scale: Math.max(0.05, parsed) },
+                    });
+                  }
+                }}
+                className="w-20 h-8 px-1.5 rounded bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular text-[#f3f4f6] text-right focus:outline-none focus:border-[#5ecd6e]"
+              />
+            </div>
+
+            <div className="flex items-center gap-1">
+              {[0.5, 1, 1.5, 2].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() =>
+                    onUpdateConfig({
+                      type: 'circle',
+                      params: { scale: preset },
+                    })
+                  }
+                  className={`h-8 px-2 rounded text-[11px] font-mono-tabular border transition-colors ${
+                    Math.abs(config.params.scale - preset) < 0.01
+                      ? 'bg-[#2c313b] text-[#5ecd6e] border-[#5ecd6e]/50'
+                      : 'bg-[#20232b] text-[#a1a7b3] border-[#2f333d] hover:text-white'
+                  }`}
+                >
+                  {preset}x
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
         {config.type === 'smooth' && (
           <>
             <label className="flex items-center gap-2 min-w-[220px]">
@@ -601,7 +684,7 @@ export const EditOperatorBar: React.FC<EditOperatorBarProps> = ({
 
         {config.type === 'loop_cut' && (
           <>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[11px] font-medium text-[#b4bac4] whitespace-nowrap mr-0.5">
                 Cortes
               </span>
@@ -624,6 +707,24 @@ export const EditOperatorBar: React.FC<EditOperatorBarProps> = ({
                   {preset}
                 </button>
               ))}
+              <input
+                type="range"
+                aria-label="Deslizador Cortes"
+                min={1}
+                max={24}
+                step={1}
+                value={Math.max(1, Math.min(24, config.params.cuts))}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    type: 'loop_cut',
+                    params: {
+                      ...config.params,
+                      cuts: Number.parseInt(e.target.value, 10),
+                    },
+                  })
+                }
+                className="w-20 accent-[#38bdf8] cursor-pointer"
+              />
               <button
                 type="button"
                 onClick={() =>
@@ -755,20 +856,41 @@ export const EditOperatorBar: React.FC<EditOperatorBarProps> = ({
                 {(['X', 'Y', 'Z'] as const).map((axisLabel, idx) => {
                   const pos = config.params.cursorPosition ?? [0, 0, 0];
                   return (
-                    <label
+                    <div
                       key={axisLabel}
-                      className="flex items-center gap-1 text-[11px] text-[#b4bac4]"
+                      className="flex flex-col gap-0.5 text-[11px] text-[#b4bac4]"
                     >
-                      <span className="font-semibold">{axisLabel}</span>
-                      <input
-                        type="number"
-                        step="0.1"
-                        value={Number(pos[idx].toFixed(3))}
-                        onChange={(e) => {
-                          const parsed = parseFloat(e.target.value);
-                          if (Number.isNaN(parsed)) return;
+                      <label className="flex items-center gap-1">
+                        <span className="font-semibold">{axisLabel}</span>
+                        <input
+                          type="number"
+                          step="0.1"
+                          value={Number(pos[idx].toFixed(3))}
+                          onChange={(e) => {
+                            const parsed = parseFloat(e.target.value);
+                            if (Number.isNaN(parsed)) return;
+                            const nextPos: Vec3 = [...pos] as Vec3;
+                            nextPos[idx] = parsed;
+                            onUpdateConfig({
+                              type: 'merge',
+                              params: {
+                                ...config.params,
+                                cursorPosition: nextPos,
+                              },
+                            });
+                          }}
+                          className="w-16 h-7 px-1.5 rounded bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular text-[#f3f4f6] text-right focus:outline-none focus:border-[#5ecd6e]"
+                        />
+                      </label>
+                      <NumericSliderBar
+                        value={pos[idx]}
+                        step={0.05}
+                        windowRadius={4}
+                        ariaLabel={`Deslizador Cursor ${axisLabel}`}
+                        className="w-20 h-1.5"
+                        onChangeValue={(nextVal) => {
                           const nextPos: Vec3 = [...pos] as Vec3;
-                          nextPos[idx] = parsed;
+                          nextPos[idx] = nextVal;
                           onUpdateConfig({
                             type: 'merge',
                             params: {
@@ -777,9 +899,8 @@ export const EditOperatorBar: React.FC<EditOperatorBarProps> = ({
                             },
                           });
                         }}
-                        className="w-16 h-8 px-1.5 rounded bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular text-[#f3f4f6] text-right focus:outline-none focus:border-[#5ecd6e]"
                       />
-                    </label>
+                    </div>
                   );
                 })}
                 <button

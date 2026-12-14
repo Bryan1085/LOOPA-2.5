@@ -7,6 +7,7 @@ import {
   ProceduralNodeGraph,
 } from '../core/nodes/nodeGraphTypes';
 import type {
+  EmulatedMouseButton,
   MaterialAsset,
   SceneObjectData,
   TouchModifierState,
@@ -23,6 +24,7 @@ interface NodeWorkspaceProps {
   objects: SceneObjectData[];
   materials: MaterialAsset[];
   screenModifiers?: TouchModifierState;
+  emulatedMouseButton?: EmulatedMouseButton;
   onEffectiveModifiersChange?: (modifiers: TouchModifierState) => void;
   interactionMode?: NodeEditorInteractionMode;
   onInteractionModeChange?: (mode: NodeEditorInteractionMode) => void;
@@ -59,6 +61,7 @@ export const NodeWorkspace = forwardRef<
       objects,
       materials,
       screenModifiers,
+      emulatedMouseButton = null,
       onEffectiveModifiersChange,
       interactionMode,
       onInteractionModeChange,
@@ -194,11 +197,13 @@ export const NodeWorkspace = forwardRef<
             materials={materials}
             objects={objects}
             screenModifiers={screenModifiers}
+            emulatedMouseButton={emulatedMouseButton}
             onEffectiveModifiersChange={onEffectiveModifiersChange}
             interactionMode={interactionMode}
             onInteractionModeChange={onInteractionModeChange}
             onSelectionCountChange={onSelectionCountChange}
             onOpenCustomNodeCreator={(customId) => openCreator('editor', customId)}
+            onOpenNodeCreator={() => openCreator('library', null)}
             onBeginEdit={onPushNodeHistory}
             onChange={(nextGraph) =>
               onUpdateObjectProceduralGraph(

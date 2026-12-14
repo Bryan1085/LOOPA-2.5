@@ -44,6 +44,7 @@ import {
 } from '../core/uv/uvOperations';
 import { extractUVIslands } from '../core/uv/uvUnwrap';
 import {
+  EmulatedMouseButton,
   TouchModifierKey,
   TouchModifierState,
 } from '../core/project/types';
@@ -82,6 +83,7 @@ interface UVEditorCanvasProps {
   textureDataUrl?: string | null;
   uvSubMode: EditSelectionSubMode;
   screenModifiers: TouchModifierState;
+  emulatedMouseButton?: EmulatedMouseButton;
   onUvSubModeChange: (mode: EditSelectionSubMode) => void;
   onToggleScreenModifier: (key: TouchModifierKey) => void;
   onPreviewMesh: (nextMesh: EditableMesh) => void;
@@ -142,6 +144,7 @@ export const UVEditorCanvas = forwardRef<
   textureDataUrl,
   uvSubMode,
   screenModifiers,
+  emulatedMouseButton = null,
   onUvSubModeChange,
   onToggleScreenModifier,
   onPreviewMesh,
@@ -1203,14 +1206,20 @@ export const UVEditorCanvas = forwardRef<
    * ====================================================================== */
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const [lx, ly] = toLocalCoords(e.clientX, e.clientY);
+    const effectiveButton =
+      e.button === 0 && emulatedMouseButton === 'right'
+        ? 2
+        : e.button === 0 && emulatedMouseButton === 'left'
+          ? 0
+          : e.button;
 
-    if (e.button === 1 || e.button === 2 || spacePressed) {
+    if (effectiveButton === 1 || effectiveButton === 2 || spacePressed) {
       pointerModeRef.current = 'pan';
       panLastLocalRef.current = [lx, ly];
       return;
     }
 
-    if (e.button !== 0 || !mesh) return;
+    if (effectiveButton !== 0 || !mesh) return;
 
     if (placeCursorMode) {
       const [u, v] = canvasLocalToUV(lx, ly, getViewportTransform());
@@ -1334,6 +1343,13 @@ export const UVEditorCanvas = forwardRef<
         prevDist: 0,
         gestureDecided: 'none',
       };
+
+      if (emulatedMouseButton === 'right') {
+        clearLongPressShift();
+        pointerModeRef.current = 'pan';
+        panLastLocalRef.current = [lx, ly];
+        return;
+      }
 
       if (!mesh) return;
 
@@ -1499,7 +1515,12 @@ export const UVEditorCanvas = forwardRef<
         cancelLongPressTimer();
       }
 
-      if (mode === 'box_select') {
+      if (mode === 'pan') {
+        const dx = lx - panLastLocalRef.current[0];
+        const dy = ly - panLastLocalRef.current[1];
+        panLastLocalRef.current = [lx, ly];
+        setPan((p) => [p[0] + dx, p[1] - dy]);
+      } else if (mode === 'box_select') {
         updateBoxMarquee((prev) => (prev ? { ...prev, x1: lx, y1: ly } : null));
       } else if (mode === 'element_pending' && mesh && pendingHitRef.current) {
         const moveThreshold = longPressShiftRef.current ? 16 : 8;
@@ -1540,7 +1561,11 @@ export const UVEditorCanvas = forwardRef<
     } else if (sess.maxTouchCount >= 3 && totalMotion < 18 && duration < 500) {
       onRedo?.();
     } else if (sess.maxTouchCount === 1) {
-      commitOrCancelDrag();
+      if (pointerModeRef.current === 'pan') {
+        pointerModeRef.current = 'none';
+      } else {
+        commitOrCancelDrag();
+      }
     }
 
     clearLongPressShift();

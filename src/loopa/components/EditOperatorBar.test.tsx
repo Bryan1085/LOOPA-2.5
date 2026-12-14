@@ -91,4 +91,25 @@ describe('EditOperatorBar integer parameter fields', () => {
     fireEvent.wheel(cuts, { deltaY: -1 });
     expect(cuts).toHaveValue(3);
   });
+
+  it('shows a scale controller window for LoopTools circle and updates circle scale', () => {
+    render(
+      <StatefulEditOperatorBar
+        session={createSession({
+          type: 'circle',
+          params: { scale: 1 },
+        })}
+      />,
+    );
+
+    const scaleInput = screen.getByRole('spinbutton', { name: 'Escala' });
+    const scaleSlider = screen.getByRole('slider', { name: 'Deslizador Escala' });
+    expect(scaleInput).toHaveValue(1);
+
+    fireEvent.change(scaleSlider, { target: { value: '1.75' } });
+    expect(scaleInput).toHaveValue(1.75);
+
+    fireEvent.click(screen.getByRole('button', { name: '2x' }));
+    expect(scaleInput).toHaveValue(2);
+  });
 });

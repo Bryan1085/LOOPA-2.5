@@ -18,6 +18,7 @@ import { PrimitiveOptions, PrimitiveType } from '../core/mesh/primitives';
 import {
   AxisConstraint,
   CameraProjection,
+  EmulatedMouseButton,
   MaterialAsset,
   ModelerSettings,
   ObjectTransform,
@@ -72,6 +73,7 @@ export interface Viewport3DHandle {
   focusSelected: () => void;
   setCameraPreset: (preset: CameraPreset, focusTarget?: boolean) => void;
   openAddPrimitiveMenu: () => void;
+  openLoopToolsMenu: () => void;
   startKeyboardTransform: (mode: 'move' | 'rotate' | 'scale') => boolean;
   confirmKeyboardTransform: () => void;
   cancelKeyboardTransform: () => void;
@@ -221,6 +223,7 @@ interface Viewport3DProps {
   initialCameraPosition?: Vec3;
   initialCameraTarget?: Vec3;
   viewportLabel?: string;
+  emulatedMouseButton?: EmulatedMouseButton;
 }
 
 export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
@@ -340,6 +343,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       initialCameraPosition,
       initialCameraTarget,
       viewportLabel,
+      emulatedMouseButton = null,
     },
     ref,
   ) => {
@@ -351,6 +355,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
     const extrudePointerRef = useRef<{ x: number; y: number } | null>(null);
     const operatorSessionRef = useRef(operatorSession);
     const suppressNextContextMenuRef = useRef(false);
+    const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
     const gizmoRef = useRef<AxisGizmoHandle | null>(null);
     const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
     const [boxOverlay, setBoxOverlay] = useState<BoxSelectOverlayState | null>(
@@ -606,6 +611,16 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
     const cameraPresetFnRef = useRef<
       (preset: CameraPreset, focusTarget?: boolean) => void
     >(() => {});
+    const latestLoopToolsContextRef = useRef({
+      selectedObjectId,
+      editSelectionMode,
+      selectedComponentIds,
+    });
+    latestLoopToolsContextRef.current = {
+      selectedObjectId,
+      editSelectionMode,
+      selectedComponentIds,
+    };
 
     useImperativeHandle(
       ref,
@@ -618,6 +633,59 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         },
         openAddPrimitiveMenu() {
           setShowPrimitiveMenu(true);
+        },
+        openLoopToolsMenu() {
+          const bounds = viewportContainerRef.current?.getBoundingClientRect();
+          const pointer = lastPointerPositionRef.current;
+          const pointerIsInside = Boolean(
+            bounds &&
+              pointer &&
+              pointer.x >= bounds.left &&
+              pointer.x <= bounds.right &&
+              pointer.y >= bounds.top &&
+              pointer.y <= bounds.bottom,
+          );
+          const hasMeasuredBounds = Boolean(
+            bounds && bounds.width > 0 && bounds.height > 0,
+          );
+          const clientX =
+            pointerIsInside && pointer
+              ? pointer.x
+              : hasMeasuredBounds
+                ? bounds!.left + bounds!.width * 0.5 - 128
+                : 160;
+          const clientY =
+            pointerIsInside && pointer
+              ? pointer.y
+              : hasMeasuredBounds
+                ? bounds!.top + bounds!.height * 0.32
+                : 140;
+          const hoveredComponentId = pointerIsInside
+            ? (engineRef.current?.hitTestEditComponentAt(clientX, clientY) ??
+              null)
+            : null;
+          const {
+            selectedObjectId: curObjectId,
+            editSelectionMode: curSelectionMode,
+            selectedComponentIds: curSelectedIds,
+          } = latestLoopToolsContextRef.current;
+          const fallbackEdgeId =
+            hoveredComponentId ??
+            (curSelectionMode === 'edge' && curSelectedIds.size > 0
+              ? Array.from(curSelectedIds)[curSelectedIds.size - 1]
+              : null);
+
+          setContextMenu((prev) =>
+            prev?.variant === 'loop-tools'
+              ? null
+              : {
+                  clientX,
+                  clientY,
+                  hitObjectId: curObjectId,
+                  hitComponentId: fallbackEdgeId,
+                  variant: 'loop-tools',
+                },
+          );
         },
         startKeyboardTransform(mode) {
           const bounds = viewportContainerRef.current?.getBoundingClientRect();
@@ -1066,6 +1134,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       highlightedNgonObjectId,
       highlightedNgonFaceIds,
       viewportProfile,
+      emulatedMouseButton,
     });
   }, [
     objects,
@@ -1093,6 +1162,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
     highlightedNgonObjectId,
     highlightedNgonFaceIds,
     viewportProfile,
+    emulatedMouseButton,
   ]);
 
   useEffect(() => {
@@ -1173,23 +1243,44 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
             x: event.clientX,
             y: event.clientY,
           };
+          if (pointerDownPosRef.current) {
+            const dx = event.clientX - pointerDownPosRef.current.x;
+            const dy = event.clientY - pointerDownPosRef.current.y;
+            if (dx * dx + dy * dy > 16) {
+              suppressNextContextMenuRef.current = true;
+            }
+          }
         }}
         onPointerLeave={() => {
           lastPointerPositionRef.current = null;
+          pointerDownPosRef.current = null;
+        }}
+        onPointerUp={() => {
+          pointerDownPosRef.current = null;
         }}
         onPointerDownCapture={(e) => {
+          const isPrimaryOrTouch = e.pointerType !== 'mouse' || e.button === 0;
+          const effectiveButton =
+            isPrimaryOrTouch && emulatedMouseButton === 'right'
+              ? 2
+              : isPrimaryOrTouch && emulatedMouseButton === 'left'
+                ? 0
+                : e.button;
+          if (effectiveButton === 2 || e.button === 2) {
+            pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
+          }
           if (
             keyboardTransformActiveRef.current &&
             mountRef.current?.contains(e.target as Node)
           ) {
-            if (e.button === 0) {
+            if (effectiveButton === 0) {
               e.preventDefault();
               e.stopPropagation();
               keyboardTransformActiveRef.current = false;
               engineRef.current?.confirmKeyboardTransform();
               return;
             }
-            if (e.button === 2) {
+            if (effectiveButton === 2) {
               e.preventDefault();
               e.stopPropagation();
               suppressNextContextMenuRef.current = true;
@@ -1214,27 +1305,41 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
             event.preventDefault();
             return;
           }
-          if (
-            workMode !== 'edit' ||
-            !mountRef.current?.contains(event.target as Node)
-          ) {
+          if (workMode === 'sculpt' || !mountRef.current?.contains(event.target as Node)) {
             return;
           }
           event.preventDefault();
-          const hitComponentId =
-            engineRef.current?.hitTestEditComponentAt(
-              event.clientX,
-              event.clientY,
-            ) ?? null;
-          handleOpenContextMenu(
-            {
-              clientX: event.clientX,
-              clientY: event.clientY,
-              hitObjectId: selectedObjectId,
-              hitComponentId,
-            },
-            'loop-tools',
-          );
+          if (workMode === 'edit') {
+            const hitComponentId =
+              engineRef.current?.hitTestEditComponentAt(
+                event.clientX,
+                event.clientY,
+              ) ?? null;
+            handleOpenContextMenu(
+              {
+                clientX: event.clientX,
+                clientY: event.clientY,
+                hitObjectId: selectedObjectId,
+                hitComponentId,
+              },
+              'loop-tools',
+            );
+          } else {
+            const hitObjectId =
+              engineRef.current?.hitTestObjectAt(
+                event.clientX,
+                event.clientY,
+              ) ?? null;
+            handleOpenContextMenu(
+              {
+                clientX: event.clientX,
+                clientY: event.clientY,
+                hitObjectId,
+                hitComponentId: null,
+              },
+              'default',
+            );
+          }
         }}
         style={{
           touchAction: 'none',

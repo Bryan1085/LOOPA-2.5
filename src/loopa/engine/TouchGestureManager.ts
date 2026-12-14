@@ -1,4 +1,5 @@
 import {
+  EmulatedMouseButton,
   TouchControlSettings,
   TouchModifierKey,
   TouchModifierState,
@@ -95,6 +96,11 @@ export interface TouchGestureCallbacks {
   onTwoFingerTap: () => void;
   onThreeFingerTap: () => void;
   onLongPress: (clientX: number, clientY: number, pointerType: string) => void;
+  onEmulatedRightClick?: (
+    clientX: number,
+    clientY: number,
+    pointerType: string,
+  ) => void;
   onBoxSelectStart?: (
     rect: BoxSelectRect,
     modifiers: TouchModifierState,
@@ -207,6 +213,14 @@ export class TouchGestureManager {
   private altTapCandidate = false;
   private secondaryTapCandidate: SecondaryTapCandidate | null = null;
   private externalModifiers: TouchModifierState = { ...EMPTY_MODIFIER_STATE };
+  private emulatedMouseButton: EmulatedMouseButton = null;
+  private rightClickCandidate: {
+    pointerId: number;
+    pointerType: string;
+    startX: number;
+    startY: number;
+    isEmulated: boolean;
+  } | null = null;
 
   private lastTap: {
     time: number;
@@ -272,6 +286,10 @@ export class TouchGestureManager {
     }
   }
 
+  public setEmulatedMouseButton(button: EmulatedMouseButton): void {
+    this.emulatedMouseButton = button;
+  }
+
   private getEffectiveModifiers(e?: PointerEvent): TouchModifierState {
     return {
       shift:
@@ -315,6 +333,7 @@ export class TouchGestureManager {
     this.cancelTrackball(true);
     this.cancelModalDrag(true);
     this.altTapCandidate = false;
+    this.rightClickCandidate = null;
     this.lastTap = null;
     this.episodeInvalidated = true;
   }
@@ -457,6 +476,7 @@ export class TouchGestureManager {
     this.shiftHoldWasActivated = false;
     this.shiftSecondFingerUsed = false;
     this.altTapCandidate = false;
+    this.rightClickCandidate = null;
   }
 
   private handleContextMenu = (e: MouseEvent) => {
@@ -479,6 +499,7 @@ export class TouchGestureManager {
     this.cancelTrackball(true);
     this.cancelModalDrag(true);
     this.lastTap = null;
+    this.rightClickCandidate = null;
     this.pointers.clear();
     this.resetEpisode();
     const state = this.getModifierState();
@@ -502,10 +523,18 @@ export class TouchGestureManager {
       this.episodeStartTime = now;
     }
 
+    const isPrimaryOrTouch = e.pointerType !== 'mouse' || e.button === 0;
+    const effectiveButton =
+      isPrimaryOrTouch && this.emulatedMouseButton === 'right'
+        ? 2
+        : isPrimaryOrTouch && this.emulatedMouseButton === 'left'
+          ? 0
+          : e.button;
+
     const tracked: TrackedPointer = {
       id: e.pointerId,
       pointerType: e.pointerType,
-      button: e.button,
+      button: effectiveButton,
       startX: e.clientX,
       startY: e.clientY,
       currX: e.clientX,
@@ -563,7 +592,23 @@ export class TouchGestureManager {
     }
 
     if (this.pointers.size === 1) {
-      const isValidButton = e.pointerType !== 'mouse' || e.button === 0;
+      if (tracked.button === 2) {
+        this.lastTap = null;
+        this.clearLongPressTimer();
+        this.clearShiftHoldTimer();
+        this.altTapCandidate = false;
+        this.rightClickCandidate = {
+          pointerId: e.pointerId,
+          pointerType: e.pointerType,
+          startX: e.clientX,
+          startY: e.clientY,
+          isEmulated: e.pointerType !== 'mouse' || e.button !== 2,
+        };
+        this.callbacks.onTouchNavigationChange(this.pointers, effMods, false);
+        return;
+      }
+
+      const isValidButton = tracked.button === 0;
 
       // ALT + tap is reserved for connected selection or a mode toggle.
       if (effMods.alt && !effMods.ctrl && !effMods.shift) {
@@ -638,11 +683,11 @@ export class TouchGestureManager {
 
       if (
         boxEnabled &&
-        e.pointerType === 'mouse' &&
-        e.button === 0 &&
-        effMods.shift &&
+        tracked.button === 0 &&
         !effMods.ctrl &&
-        !effMods.alt
+        !effMods.alt &&
+        (this.emulatedMouseButton === 'left' ||
+          (e.pointerType === 'mouse' && effMods.shift))
       ) {
         this.lastTap = null;
         this.clearLongPressTimer();
@@ -822,6 +867,7 @@ export class TouchGestureManager {
       this.clearShiftHoldTimer();
       this.lastTap = null;
       this.altTapCandidate = false;
+      this.rightClickCandidate = null;
       if (this.shiftHoldActive && !this.shiftSecondFingerUsed) {
         this.deactivateShiftHold(true);
       }
@@ -1113,12 +1159,16 @@ export class TouchGestureManager {
             ? SINGLE_TAP_MOVE_TOUCH_PX
             : SINGLE_TAP_MOVE_MOUSE_PX;
         const tapEnabled =
-          state.pointerType !== 'touch' || this.config.oneFingerTapSelect;
+          state.pointerType !== 'touch' ||
+          this.config.oneFingerTapSelect ||
+          this.emulatedMouseButton === 'left';
+        const withinTapTime =
+          dt <= SINGLE_TAP_MAX_MS || this.emulatedMouseButton === 'left';
         if (
           tapEnabled &&
           !this.callbacks.isGizmoBusy() &&
           moved <= moveLimit &&
-          dt <= SINGLE_TAP_MAX_MS
+          withinTapTime
         ) {
           this.callbacks.onSingleTap(
             e.clientX,
@@ -1197,6 +1247,34 @@ export class TouchGestureManager {
       return;
     }
 
+    if (
+      this.rightClickCandidate &&
+      this.rightClickCandidate.pointerId === e.pointerId
+    ) {
+      const cand = this.rightClickCandidate;
+      this.rightClickCandidate = null;
+      this.pointers.delete(e.pointerId);
+      const effMods = this.getEffectiveModifiers(e);
+      this.callbacks.onTouchNavigationChange(this.pointers, effMods, false);
+      if (
+        cand.isEmulated &&
+        this.pointers.size === 0 &&
+        this.peakCount === 1 &&
+        !this.callbacks.isGizmoBusy() &&
+        moved <= SINGLE_TAP_MOVE_TOUCH_PX
+      ) {
+        this.callbacks.onEmulatedRightClick?.(
+          e.clientX,
+          e.clientY,
+          e.pointerType,
+        );
+      }
+      if (this.pointers.size === 0) {
+        this.resetEpisode();
+      }
+      return;
+    }
+
     this.pointers.delete(e.pointerId);
     this.clearLongPressTimer();
 
@@ -1227,7 +1305,7 @@ export class TouchGestureManager {
         !this.callbacks.isGizmoBusy()
       ) {
         if (this.peakCount === 1) {
-          const isValidButton = e.pointerType !== 'mouse' || e.button === 0;
+          const isValidButton = ptr.button === 0;
           const moveLimit =
             e.pointerType === 'touch'
               ? SINGLE_TAP_MOVE_TOUCH_PX
@@ -1245,13 +1323,15 @@ export class TouchGestureManager {
             this.callbacks.onAltTap?.(e.clientX, e.clientY, e.pointerType);
           } else {
             const tapEnabled =
-              e.pointerType !== 'touch' || this.config.oneFingerTapSelect;
+              e.pointerType !== 'touch' ||
+              this.config.oneFingerTapSelect ||
+              this.emulatedMouseButton === 'left';
 
             if (
               isValidButton &&
               tapEnabled &&
               this.maxMoveDist <= moveLimit &&
-              dt <= SINGLE_TAP_MAX_MS &&
+              (dt <= SINGLE_TAP_MAX_MS || this.emulatedMouseButton === 'left') &&
               !effMods.alt &&
               (!effMods.ctrl || effMods.shift)
             ) {

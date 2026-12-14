@@ -190,7 +190,7 @@ describe("NodeWorkspace & NodeWorkspaceSplit", () => {
 
     expect(screen.queryByLabelText("Objeto procedural activo")).toBeNull();
     expect(screen.queryByLabelText("Plantillas procedurales")).toBeNull();
-    expect(screen.queryByTestId("open-node-creator-btn")).toBeNull();
+    expect(screen.getByTestId("open-node-creator-btn")).toBeVisible();
     expect(screen.getByRole("button", { name: "Agregar nodo" })).toBeVisible();
   });
 

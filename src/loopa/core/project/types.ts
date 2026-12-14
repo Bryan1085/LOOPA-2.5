@@ -414,6 +414,8 @@ export type TouchModifierBehaviorMode = 'toggle' | 'hold';
 
 export type TouchModifierState = Record<TouchModifierKey, boolean>;
 
+export type EmulatedMouseButton = 'left' | 'right' | null;
+
 export interface TouchModifierSlotConfig {
   enabled: boolean;
   twoFingerHold: boolean;

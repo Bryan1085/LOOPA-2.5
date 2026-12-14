@@ -14,6 +14,7 @@ import {
 } from "../core/materials/nodeGraph";
 import { doesSegmentIntersectLink, Point2D } from "../core/materials/nodeLinkCut";
 import {
+  EmulatedMouseButton,
   MaterialAsset,
   MaterialNode,
   MaterialNodeGraph,
@@ -31,6 +32,7 @@ interface MaterialNodeEditorProps {
   onBeginEdit: () => void;
   variant?: "panel" | "canvas";
   screenModifiers?: TouchModifierState;
+  emulatedMouseButton?: EmulatedMouseButton;
   onEffectiveModifiersChange?: (modifiers: TouchModifierState) => void;
   toolbarStart?: React.ReactNode;
   onUndo?: () => void;
@@ -637,6 +639,7 @@ export const MaterialNodeEditor: React.FC<MaterialNodeEditorProps> = ({
   onBeginEdit,
   variant = "panel",
   screenModifiers,
+  emulatedMouseButton = null,
   onEffectiveModifiersChange,
   toolbarStart,
   onUndo,
@@ -1288,7 +1291,14 @@ export const MaterialNodeEditor: React.FC<MaterialNodeEditorProps> = ({
   };
 
   const startNodeDrag = (event: React.PointerEvent<HTMLElement>, node: MaterialNode) => {
-    if (!isCanvas || event.button !== 0) return;
+    const isPrimaryOrTouch = event.pointerType !== "mouse" || event.button === 0;
+    const effectiveButton =
+      isPrimaryOrTouch && emulatedMouseButton === "right"
+        ? 2
+        : isPrimaryOrTouch && emulatedMouseButton === "left"
+          ? 0
+          : event.button;
+    if (!isCanvas || effectiveButton !== 0) return;
     if (
       event.target instanceof HTMLElement &&
       event.target.closest("button, input, select, textarea")
@@ -1560,15 +1570,23 @@ export const MaterialNodeEditor: React.FC<MaterialNodeEditorProps> = ({
     const shiftActive = isShiftActiveForEvent(event);
 
     if (isInteractiveControl) return;
+    const isPrimaryOrTouch = event.pointerType !== "mouse" || event.button === 0;
+    const effectiveButton =
+      isPrimaryOrTouch && emulatedMouseButton === "right"
+        ? 2
+        : isPrimaryOrTouch && emulatedMouseButton === "left"
+          ? 0
+          : event.button;
     if (
       isNodeCard &&
       !spacePressed &&
       !shiftActive &&
-      activePointersRef.current.size === 0
+      activePointersRef.current.size === 0 &&
+      effectiveButton !== 2
     ) {
       return;
     }
-    if (event.button !== 0 && event.button !== 1) return;
+    if (effectiveButton !== 0 && effectiveButton !== 1 && effectiveButton !== 2) return;
 
     activePointersRef.current.set(event.pointerId, {
       clientX: event.clientX,
@@ -1642,7 +1660,7 @@ export const MaterialNodeEditor: React.FC<MaterialNodeEditorProps> = ({
 
     if (multiTouchRef.current) return;
 
-    if (shiftActive && !spacePressed && event.button === 0) {
+    if (shiftActive && !spacePressed && effectiveButton === 0) {
       const point = clientToCanvas(event.clientX, event.clientY);
       if (!isNodeCard) {
         event.preventDefault();
@@ -1664,7 +1682,7 @@ export const MaterialNodeEditor: React.FC<MaterialNodeEditorProps> = ({
       return;
     }
 
-    if (isNodeCard && !spacePressed) return;
+    if (isNodeCard && !spacePressed && effectiveButton !== 2) return;
 
     event.preventDefault();
     const additive = Boolean(effectiveCtrl || event.ctrlKey || event.metaKey);
@@ -1674,7 +1692,7 @@ export const MaterialNodeEditor: React.FC<MaterialNodeEditorProps> = ({
     const now = Date.now();
     if (
       !spacePressed &&
-      event.button === 0 &&
+      effectiveButton === 0 &&
       prevTap &&
       now - prevTap.time <= 380 &&
       Math.hypot(event.clientX - prevTap.clientX, event.clientY - prevTap.clientY) <= 32
@@ -1699,10 +1717,10 @@ export const MaterialNodeEditor: React.FC<MaterialNodeEditorProps> = ({
       return;
     }
 
-    if (!spacePressed && !shiftActive && !additive) {
+    if (!spacePressed && !shiftActive && !additive && effectiveButton === 0) {
       setSelectedNodeIds(new Set());
     }
-    if (!spacePressed && event.button === 0) {
+    if (!spacePressed && effectiveButton === 0) {
       emptyTapCandidateRef.current = {
         time: now,
         clientX: event.clientX,
@@ -1718,7 +1736,7 @@ export const MaterialNodeEditor: React.FC<MaterialNodeEditorProps> = ({
       panX: panRef.current.x,
       panY: panRef.current.y,
     };
-    if (!spacePressed && !shiftActive && event.button === 0) {
+    if (!spacePressed && !shiftActive && effectiveButton === 0) {
       clearHoldTimer();
       const holdPointerId = event.pointerId;
       const holdClientX = event.clientX;
@@ -2301,6 +2319,7 @@ export const MaterialNodeEditor: React.FC<MaterialNodeEditorProps> = ({
       onPointerMove={isCanvas ? moveCanvasPointer : undefined}
       onPointerUp={isCanvas ? finishCanvasPointer : undefined}
       onPointerCancel={isCanvas ? cancelCanvasPointer : undefined}
+      onContextMenu={isCanvas ? (event) => event.preventDefault() : undefined}
       onWheel={isCanvas ? handleCanvasWheel : undefined}
       onKeyDown={isCanvas ? handleCanvasKeyDown : undefined}
       onKeyUp={

@@ -39,6 +39,8 @@ import {
   CompanionProjectSnapshot,
   CompanionRemoteToolContext,
   CompanionNodeInteractionMode,
+  CompanionShortcutKey,
+  CompanionShortcutModifiers,
   createCompanionEnvelope,
   DeviceConnectedPayload,
   DeviceDisconnectedPayload,
@@ -156,6 +158,10 @@ export interface CompanionRemoteToolHandlers extends CompanionRemoteToolContext 
     >['action'],
   ) => boolean;
   selectMaterial: (materialId: string) => void;
+  triggerShortcut?: (
+    key: CompanionShortcutKey,
+    modifiers: CompanionShortcutModifiers,
+  ) => { ok: boolean; message?: string; error?: string };
 }
 
 interface GeometryPreviewCacheEntry {
@@ -1253,6 +1259,73 @@ export function useCompanionBridge(
             }
             currentStore.removeModifier(action.objectId, action.modifierId);
             replyResult(true, 'Modificador eliminado');
+            break;
+          }
+
+          case 'TRIGGER_SHORTCUT': {
+            const modifiers: CompanionShortcutModifiers = {
+              ctrl: Boolean(action.modifiers?.ctrl),
+              shift: Boolean(action.modifiers?.shift),
+              alt: Boolean(action.modifiers?.alt),
+            };
+            const handler = remoteToolHandlersRef.current.triggerShortcut;
+            if (handler) {
+              const res = handler(action.key, modifiers);
+              replyResult(res.ok, res.message, res.error);
+              return;
+            }
+
+            // Headless store fallback when mounted without full App shortcut handler
+            const lowerKey = action.key.toLowerCase();
+            if (modifiers.ctrl && !modifiers.shift && !modifiers.alt) {
+              if (lowerKey === 'r' && currentStore.workMode === 'edit') {
+                currentStore.startEditOperator('loop_cut');
+                replyResult(true);
+                return;
+              }
+              if (lowerKey === 'b' && currentStore.workMode === 'edit') {
+                currentStore.startEditOperator('bevel');
+                replyResult(true);
+                return;
+              }
+            }
+            if (!modifiers.ctrl && !modifiers.shift && !modifiers.alt) {
+              if (lowerKey === 'a') {
+                if (currentStore.workMode === 'edit') {
+                  currentStore.selectAllEditComponents();
+                } else if (currentStore.workMode === 'object') {
+                  currentStore.selectAllSceneObjects();
+                }
+                replyResult(true);
+                return;
+              }
+              if (lowerKey === 'e' && currentStore.workMode === 'edit') {
+                currentStore.startEditOperator('extrude');
+                replyResult(true);
+                return;
+              }
+              if (lowerKey === 'i' && currentStore.workMode === 'edit') {
+                currentStore.startEditOperator('inset');
+                replyResult(true);
+                return;
+              }
+              if (lowerKey === 'b' && currentStore.workMode === 'edit') {
+                currentStore.startEditOperator('bevel');
+                replyResult(true);
+                return;
+              }
+              if (lowerKey === 'k' && currentStore.workMode === 'edit') {
+                currentStore.startEditOperator('loop_cut');
+                replyResult(true);
+                return;
+              }
+              if (lowerKey === 'm' && currentStore.workMode === 'edit') {
+                currentStore.startEditOperator('merge');
+                replyResult(true);
+                return;
+              }
+            }
+            replyResult(true);
             break;
           }
 
