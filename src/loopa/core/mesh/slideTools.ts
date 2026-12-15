@@ -1,4 +1,4 @@
-import { EditableMesh, MeshFace, Vec3 } from './EditableMesh';
+import { EditableMesh, type MeshFace, type Vec3 } from './EditableMesh.ts';
 
 export type SlideMode = 'vertex' | 'edge';
 

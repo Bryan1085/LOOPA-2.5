@@ -3,14 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { EditableMesh, type SerializedEditableMesh } from '../mesh/EditableMesh';
+import { EditableMesh, type SerializedEditableMesh } from '../mesh/EditableMesh.ts';
 import {
   createBoxMesh,
   createPrimitiveMesh,
   type PrimitiveOptions,
   type PrimitiveType,
-} from '../mesh/primitives';
-import type { ObjectShadingMode, ObjectTransform } from '../project/types';
+} from '../mesh/primitives.ts';
+import type { ObjectShadingMode, ObjectTransform } from '../project/types.ts';
 import {
   CODE_MAX_FACES,
   CODE_MAX_PARTS,
@@ -18,7 +18,7 @@ import {
   computeCodeStats,
   type CodeEvaluationResult,
   type CodeGeneratedPart,
-} from './codeGeometryTypes';
+} from './codeGeometryTypes.ts';
 
 const DEG_TO_RAD = Math.PI / 180;
 

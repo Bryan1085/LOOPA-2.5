@@ -1,11 +1,11 @@
 import {
   canonicalEdgeKey,
   EditableMesh,
-  MeshFace,
-  Vec2,
-  Vec3,
-} from './EditableMesh';
-import { MeshOperatorResult } from './operations';
+  type MeshFace,
+  type Vec2,
+  type Vec3,
+} from './EditableMesh.ts';
+import type { MeshOperatorResult } from './operations.ts';
 
 export interface EdgeLoopQuadStep {
   faceId: string;

@@ -1,11 +1,11 @@
 import {
   canonicalEdgeKey,
   EditableMesh,
-  MeshFace,
-  Vec2,
-  Vec3,
-} from './EditableMesh';
-import { EditSelectionMode, MeshOperatorResult } from './operations';
+  type MeshFace,
+  type Vec2,
+  type Vec3,
+} from './EditableMesh.ts';
+import type { EditSelectionMode, MeshOperatorResult } from './operations.ts';
 
 export interface ConnectVertexPathResponse {
   success: boolean;
@@ -426,7 +426,10 @@ type PathStep =
 
 class MinHeap<T> {
   private items: T[] = [];
-  constructor(private readonly compare: (a: T, b: T) => number) {}
+  private readonly compare: (a: T, b: T) => number;
+  constructor(compare: (a: T, b: T) => number) {
+    this.compare = compare;
+  }
   get size(): number {
     return this.items.length;
   }

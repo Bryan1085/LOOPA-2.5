@@ -95,6 +95,11 @@ export async function createLoopaServer(): Promise<ReturnType<typeof createHttpS
     }
   });
 
+  const httpServer = createHttpServer(app);
+  httpServer.on('upgrade', (request) => {
+    request.url = normalizeVercelRoute(request.url ?? '/');
+  });
+
   const distDir = path.resolve(process.cwd(), 'dist');
   const distIndexPath = path.join(distDir, 'index.html');
   const isVercelFunction = process.env.VERCEL === '1';
@@ -115,16 +120,15 @@ export async function createLoopaServer(): Promise<ReturnType<typeof createHttpS
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ws: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   }
 
-  const httpServer = createHttpServer(app);
-  httpServer.on('upgrade', (request) => {
-    request.url = normalizeVercelRoute(request.url ?? '/');
-  });
   companionBridge.attachToServer(httpServer);
   projectSync.attachToServer(httpServer);
 

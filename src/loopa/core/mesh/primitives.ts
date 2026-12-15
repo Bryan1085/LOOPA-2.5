@@ -1,5 +1,5 @@
-import { EditableMesh, Vec3 } from './EditableMesh';
-import { extrudeMesh, insetFacesMesh, subdivideMesh } from './advancedOperations';
+import { EditableMesh, type Vec3 } from './EditableMesh.ts';
+import { extrudeMesh, insetFacesMesh, subdivideMesh } from './advancedOperations.ts';
 
 export type PrimitiveType =
   | 'plane'

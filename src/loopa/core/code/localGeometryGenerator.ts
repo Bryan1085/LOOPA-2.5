@@ -1,10 +1,10 @@
-import { EditableMesh, type SerializedEditableMesh, type Vec3 } from '../mesh/EditableMesh';
-import { appendTransformedMeshGeometry } from '../mesh/operations';
+import { EditableMesh, type SerializedEditableMesh, type Vec3 } from '../mesh/EditableMesh.ts';
+import { appendTransformedMeshGeometry } from '../mesh/operations.ts';
 import {
   createPrimitiveMesh,
   PRIMITIVE_LABELS,
   type PrimitiveType,
-} from '../mesh/primitives';
+} from '../mesh/primitives.ts';
 
 export interface LocalGeometryPart {
   shape: PrimitiveType;

@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { SerializedEditableMesh } from '../mesh/EditableMesh';
-import type { ObjectShadingMode, ObjectTransform } from '../project/types';
+import type { SerializedEditableMesh } from '../mesh/EditableMesh.ts';
+import type { ObjectShadingMode, ObjectTransform } from '../project/types.ts';
 import {
   CODE_DEFAULT_TIMEOUT_MS,
   CODE_MAX_FACES,
@@ -15,8 +15,8 @@ import {
   type CodeEditorLanguage,
   type CodeEvaluationResult,
   type CodeGeneratedPart,
-} from './codeGeometryTypes';
-import { parseCodeJsonSpec } from './codeJsonParser';
+} from './codeGeometryTypes.ts';
+import { parseCodeJsonSpec } from './codeJsonParser.ts';
 
 const DEG_TO_RAD = Math.PI / 180;
 

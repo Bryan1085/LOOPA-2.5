@@ -1,10 +1,10 @@
 import {
   canonicalEdgeKey,
   EditableMesh,
-  MeshFace,
-  Vec3,
-} from './EditableMesh';
-import { EditSelectionMode } from './operations';
+  type MeshFace,
+  type Vec3,
+} from './EditableMesh.ts';
+import type { EditSelectionMode } from './operations.ts';
 
 export type FaceOrientationStatus =
   | 'outward'

@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { SerializedEditableMesh } from '../mesh/EditableMesh';
-import type { ObjectShadingMode, ObjectTransform } from '../project/types';
-import { checkForbiddenCodePatterns } from '../nodes/customNodeTypes';
+import type { SerializedEditableMesh } from '../mesh/EditableMesh.ts';
+import type { ObjectShadingMode, ObjectTransform } from '../project/types.ts';
+import { checkForbiddenCodePatterns } from '../nodes/customNodeTypes.ts';
 
 export type CodeEditorLanguage = 'json' | 'javascript';
 

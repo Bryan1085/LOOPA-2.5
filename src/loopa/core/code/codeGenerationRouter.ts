@@ -3,7 +3,7 @@ import { validateAssistantReferenceImages } from '../nodes/assistantRouter.ts';
 import {
   parseLoopaCodeModel,
   serializeLoopaCodeModel,
-} from './codeTransfer';
+} from './codeTransfer.ts';
 
 type ValidatedReferenceImages = ReturnType<
   typeof validateAssistantReferenceImages

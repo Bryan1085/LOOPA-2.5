@@ -1,60 +1,60 @@
 import {
   canonicalEdgeKey,
   EditableMesh,
-  MeshEdge,
-  MeshFace,
-  Vec2,
-  Vec3,
-} from './EditableMesh';
+  type MeshEdge,
+  type MeshFace,
+  type Vec2,
+  type Vec3,
+} from './EditableMesh.ts';
 import {
   computeDerivedEditSelection,
-  EditSelectionMode,
-  MeshOperatorContext,
-  MeshOperatorResult,
+  type EditSelectionMode,
+  type MeshOperatorContext,
+  type MeshOperatorResult,
   meshOperatorRegistry,
-} from './operations';
-import { connectVertexPathMesh } from './connectVertexPath';
-import { flipNormalsMesh, recalculateOutsideMesh } from './normals';
+} from './operations.ts';
+import { connectVertexPathMesh } from './connectVertexPath.ts';
+import { flipNormalsMesh, recalculateOutsideMesh } from './normals.ts';
 import {
   analyzeBridgeEdgeLoops,
-  BridgeEdgeLoopsAnalysis,
+  type BridgeEdgeLoopsAnalysis,
   bridgeEdgeLoopsMesh,
-  BridgeEdgeLoopsParams,
-  BridgeEdgeLoopsResult,
+  type BridgeEdgeLoopsParams,
+  type BridgeEdgeLoopsResult,
   dissolveEdgesMesh,
   dissolveFacesMesh,
-  DissolveOperationResult,
+  type DissolveOperationResult,
   dissolveVerticesMesh,
   limitedDissolveMesh,
-  LimitedDissolveParams,
-  LimitedDissolveResult,
-} from './topologyTools';
+  type LimitedDissolveParams,
+  type LimitedDissolveResult,
+} from './topologyTools.ts';
 import {
-  ComponentLoopDirectionResult,
-  EdgeLoopSelectionResult,
-  EdgeSelectionTool,
-  EditSelectionSubMode,
+  type ComponentLoopDirectionResult,
+  type EdgeLoopSelectionResult,
+  type EdgeSelectionTool,
+  type EditSelectionSubMode,
   findEdgeLoop,
   findEdgeRing,
   findFaceLoopDirections,
   findVertexLoopDirections,
   resolveEdgeLoopSelection,
-} from './loopSelect';
+} from './loopSelect.ts';
 
 import {
   analyzeEdgeLoopRing,
   computeLoopCutFractions,
   computeLoopCutPreviewSegments,
-  EdgeLoopQuadStep,
-  EdgeLoopRing,
+  type EdgeLoopQuadStep,
+  type EdgeLoopRing,
   findEdgeLoopRing,
   findFirstValidLoopEdge,
-  LoopCutAnalysis,
-  LoopCutBlockReason,
-  LoopCutExecutionResult,
+  type LoopCutAnalysis,
+  type LoopCutBlockReason,
+  type LoopCutExecutionResult,
   loopCutMesh,
-  LoopCutParams,
-} from './loopCut';
+  type LoopCutParams,
+} from './loopCut.ts';
 
 import {
   applyEdgeSlide,
@@ -64,16 +64,16 @@ import {
   buildEdgeSlidePlan,
   buildParametricVertexSlidePlan,
   buildVertexSlidePlan,
-  EdgeSlidePlan,
-  EdgeSlideRail,
-  ParametricVertexSlidePlan,
-  SlideApplyResult,
-  SlideMode,
-  VertexRailOption,
-  VertexSlidePlan,
-  VertexSlideRailPair,
-  VertexSlideSelection,
-} from './slideTools';
+  type EdgeSlidePlan,
+  type EdgeSlideRail,
+  type ParametricVertexSlidePlan,
+  type SlideApplyResult,
+  type SlideMode,
+  type VertexRailOption,
+  type VertexSlidePlan,
+  type VertexSlideRailPair,
+  type VertexSlideSelection,
+} from './slideTools.ts';
 
 export type {
   BridgeEdgeLoopsAnalysis,

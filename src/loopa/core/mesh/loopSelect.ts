@@ -1,4 +1,4 @@
-import { EditableMesh, MeshFace } from './EditableMesh';
+import { EditableMesh, type MeshFace } from './EditableMesh.ts';
 
 export type EdgeSelectionTool = 'single' | 'loop' | 'ring';
 export type EditSelectionSubMode = 'single' | 'loop';

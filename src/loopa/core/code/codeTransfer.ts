@@ -1,9 +1,9 @@
-import type { SerializedEditableMesh, Vec3 } from '../mesh/EditableMesh';
-import { PRIMITIVE_LABELS } from '../mesh/primitives';
+import type { SerializedEditableMesh, Vec3 } from '../mesh/EditableMesh.ts';
+import { PRIMITIVE_LABELS } from '../mesh/primitives.ts';
 import type {
   LocalGeometryDesign,
   LocalGeometryPart,
-} from './localGeometryGenerator';
+} from './localGeometryGenerator.ts';
 
 export const LOOPA_CODE_TRANSFER_FORMAT = 'loopa-code-model';
 const LOOPA_CODE_TRANSFER_VERSION = 1;

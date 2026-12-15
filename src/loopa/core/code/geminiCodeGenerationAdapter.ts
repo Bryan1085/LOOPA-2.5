@@ -1,20 +1,20 @@
 import { Type } from '@google/genai';
-import { PRIMITIVE_LABELS, type PrimitiveType } from '../mesh/primitives';
-import type { Vec3 } from '../mesh/EditableMesh';
+import { PRIMITIVE_LABELS, type PrimitiveType } from '../mesh/primitives.ts';
+import type { Vec3 } from '../mesh/EditableMesh.ts';
 import type { GoogleGenAI } from '@google/genai';
-import type { LocalGeometryPart } from './localGeometryGenerator';
+import type { LocalGeometryPart } from './localGeometryGenerator.ts';
 import {
   createLocalGeometryDesignFromParts,
   type LocalGeometryDesign,
-} from './localGeometryGenerator';
+} from './localGeometryGenerator.ts';
 import type {
   CodeGenerationAdapter,
   CodeGenerationRequest,
-} from './codeGenerationRouter';
+} from './codeGenerationRouter.ts';
 import {
   parseLoopaCodeModel,
   serializeLoopaCodeModel,
-} from './codeTransfer';
+} from './codeTransfer.ts';
 
 const GEMINI_GEOMETRY_MODEL =
   process.env.LOOPA_CODE_GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';

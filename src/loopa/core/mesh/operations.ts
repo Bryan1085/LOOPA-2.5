@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import {
   EditableMesh,
-  MeshEdge,
-  MeshFace,
-  Vec3,
-} from './EditableMesh';
+  type MeshEdge,
+  type MeshFace,
+  type Vec3,
+} from './EditableMesh.ts';
 
 export type EditSelectionMode = 'vertex' | 'edge' | 'face';
 
