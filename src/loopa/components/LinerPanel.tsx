@@ -15,6 +15,7 @@ import {
   Globe,
   GripVertical,
   Image as ImageIcon,
+  KeyRound,
   Layers,
   Lock,
   MoreVertical,
@@ -239,22 +240,8 @@ function getObjectIcon(obj: SceneObjectData) {
           return <Torus className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />;
         case 'pyramid':
           return <Pyramid className="w-3.5 h-3.5 text-[#f472b6] shrink-0" />;
-        case 'suzanne':
-          return (
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="w-3.5 h-3.5 text-[#5ecd6e] shrink-0"
-            >
-              <circle cx="4.5" cy="11" r="2.5" />
-              <circle cx="19.5" cy="11" r="2.5" />
-              <path d="M7 10.5C7 7 9.2 4.5 12 4.5s5 2.5 5 6c0 2-.7 3.5-1.5 4.8-.6 1-1.3 3.7-3.5 3.7s-2.9-2.7-3.5-3.7C7.7 14 7 12.5 7 10.5Z" />
-            </svg>
-          );
+        case 'llavero_logo':
+          return <KeyRound className="w-3.5 h-3.5 text-[#5ecd6e] shrink-0" />;
         default:
           return <Box className="w-3.5 h-3.5 text-[#9ca3af] shrink-0" />;
       }

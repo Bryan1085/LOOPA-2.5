@@ -162,7 +162,7 @@ export type RadialActionId =
   | 'add_cone'
   | 'add_torus'
   | 'add_pyramid'
-  | 'add_suzanne'
+  | 'add_llavero_logo'
   | 'fill_mesh'
   // Modificación de geometría y objeto
   | 'op_extrude'
@@ -290,7 +290,7 @@ export type RadialIconKey =
   | 'cone'
   | 'torus'
   | 'pyramid'
-  | 'suzanne'
+  | 'llavero_logo'
   | 'fill'
   | 'extrude'
   | 'inset'
@@ -996,12 +996,12 @@ export const RADIAL_ACTION_LIBRARY: RadialActionDefinition[] = [
     supportedScopes: ['object'],
   },
   {
-    id: 'add_suzanne',
-    label: 'Agregar Suzanne',
-    shortLabel: 'Suzanne',
-    description: 'Inserta la malla poligonal Suzanne (cabeza de mono)',
+    id: 'add_llavero_logo',
+    label: 'Agregar LLAVERO DEL LOGO',
+    shortLabel: 'LLAVERO',
+    description: 'Inserta el modelo OBJ LLAVERO DEL LOGO',
     category: 'creation',
-    icon: 'suzanne',
+    icon: 'llavero_logo',
     menuKinds: ['tools'],
     supportedScopes: ['object'],
   },

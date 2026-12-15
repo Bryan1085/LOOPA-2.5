@@ -558,7 +558,7 @@ const VALID_PRIMITIVES = new Set([
   'cone',
   'torus',
   'pyramid',
-  'suzanne',
+  'llavero_logo',
 ]);
 const VALID_EDIT_SELECTION_MODES = new Set(['vertex', 'edge', 'face']);
 const VALID_MOVE_SUBMODES = new Set(['free', 'axis', 'slide']);

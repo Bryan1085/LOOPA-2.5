@@ -21,6 +21,7 @@ import {
   separateGeometryFromMesh,
 } from '../core/mesh/operations';
 import {
+  createPrimitiveMeshAsync,
   createPrimitiveMesh,
   PRIMITIVE_LABELS,
   PrimitiveOptions,
@@ -1855,13 +1856,25 @@ export function useModelerStore() {
   );
 
   const addPrimitive = useCallback(
-    (
+    async (
       type: PrimitiveType,
       options?: PrimitiveOptions,
       targetCollectionId?: string,
       objectName?: string,
       forceNewObject = false,
     ) => {
+      let primitiveMesh;
+      try {
+        primitiveMesh = await createPrimitiveMeshAsync(type, options);
+      } catch (error) {
+        showToast(
+          error instanceof Error
+            ? error.message
+            : 'No se pudo cargar la primitiva.',
+        );
+        return;
+      }
+
       if (workMode === 'edit' && !forceNewObject) {
         if (!selectedObject || selectedObject.objectType !== 'mesh') {
           showToast('Selecciona una malla para agregar geometría');
@@ -1884,7 +1897,6 @@ export function useModelerStore() {
           activeObjects,
         );
         const mesh = EditableMesh.fromJSON(sourceObject.mesh);
-        const primitiveMesh = createPrimitiveMesh(type, options);
         const addedComponents = appendMeshGeometry(mesh, primitiveMesh);
         const selectedIds =
           editSelectionMode === 'vertex'
@@ -1929,7 +1941,7 @@ export function useModelerStore() {
       }
 
       pushHistory(makeSnapshot());
-      const mesh = createPrimitiveMesh(type, options);
+      const mesh = primitiveMesh;
       const baseName = objectName?.trim() || PRIMITIVE_LABELS[type];
       const existingCount = activeObjects.filter((o) =>
         o.name.startsWith(baseName),

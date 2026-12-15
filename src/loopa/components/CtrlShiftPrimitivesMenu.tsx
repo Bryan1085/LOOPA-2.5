@@ -5,6 +5,7 @@ import {
   Cone,
   Cylinder,
   Globe,
+  KeyRound,
   Square,
   Torus,
   X,
@@ -65,6 +66,12 @@ const PRIMITIVE_ITEMS: PrimitiveMenuItem[] = [
     label: 'Toroide',
     detail: '24 × 12 seg.',
     icon: <Torus className="w-4 h-4 text-[#5ecd6e]" />,
+  },
+  {
+    type: 'llavero_logo',
+    label: 'LLAVERO DEL LOGO',
+    detail: 'Modelo OBJ · malla',
+    icon: <KeyRound className="w-4 h-4 text-[#5ecd6e]" />,
   },
 ];
 

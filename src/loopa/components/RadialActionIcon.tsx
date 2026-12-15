@@ -32,6 +32,7 @@ import {
   Grid3X3,
   Home,
   Image as ImageIcon,
+  KeyRound,
   Layers,
   LayoutGrid,
   Link2,
@@ -236,25 +237,8 @@ export const RadialActionIcon: React.FC<RadialActionIconProps> = ({
       return <Torus className={className} />;
     case 'pyramid':
       return <Pyramid className={className} />;
-    case 'suzanne':
-      return (
-        <svg
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.9"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          className={className}
-        >
-          <circle cx="4.5" cy="11" r="2.5" />
-          <circle cx="19.5" cy="11" r="2.5" />
-          <path d="M7 10.5C7 7 9.2 4.5 12 4.5s5 2.5 5 6c0 2-.7 3.5-1.5 4.8-.6 1-1.3 3.7-3.5 3.7s-2.9-2.7-3.5-3.7C7.7 14 7 12.5 7 10.5Z" />
-          <circle cx="10.2" cy="10.2" r="0.8" fill="currentColor" stroke="none" />
-          <circle cx="13.8" cy="10.2" r="0.8" fill="currentColor" stroke="none" />
-          <path d="M10.4 15.2h3.2" />
-        </svg>
-      );
+    case 'llavero_logo':
+      return <KeyRound className={className} />;
     case 'fill':
       return <PaintBucket className={className} />;
     case 'extrude':

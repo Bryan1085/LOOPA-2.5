@@ -108,8 +108,6 @@ function mapPrimitiveAlias(rawType: unknown): PrimitiveType | 'box' | 'custom' {
       return 'torus';
     case 'pyramid':
       return 'pyramid';
-    case 'suzanne':
-      return 'suzanne';
     case 'custom':
     case 'mesh':
       return 'custom';

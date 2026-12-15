@@ -10,7 +10,7 @@ export type PrimitiveType =
   | 'cone'
   | 'torus'
   | 'pyramid'
-  | 'suzanne';
+  | 'llavero_logo';
 
 export interface PrimitiveOptions {
   size?: number;
@@ -31,7 +31,7 @@ export const PRIMITIVE_LABELS: Record<PrimitiveType, string> = {
   cone: 'Cono',
   torus: 'Toroide',
   pyramid: 'Pirámide',
-  suzanne: 'Suzanne',
+  llavero_logo: 'LLAVERO DEL LOGO',
 };
 
 /**
@@ -361,6 +361,7 @@ export function createSuzanneMesh(scale = 1): EditableMesh {
       sx *= 1 - t * 0.14;
       sy += t * 0.04;
     }
+
     if (sz < -0.25) {
       const t = Math.min(1, (-0.25 - sz) / 0.45);
       sx *= 1 - t * 0.16;
@@ -584,6 +585,95 @@ export function createSuzanneMesh(scale = 1): EditableMesh {
   return mesh;
 }
 
+export function createLlaveroLogoMesh(objText: string, size = 2): EditableMesh {
+  const mesh = new EditableMesh();
+  const positions: Vec3[] = [];
+  const faces: number[][] = [];
+
+  for (const rawLine of objText.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const parts = line.split(/\s+/);
+    if (parts[0] === 'v' && parts.length >= 4) {
+      const position: Vec3 = [
+        Number(parts[1]),
+        Number(parts[2]),
+        Number(parts[3]),
+      ];
+      if (position.every(Number.isFinite)) positions.push(position);
+      continue;
+    }
+    if (parts[0] === 'f' && parts.length >= 4) {
+      const indices = parts
+        .slice(1)
+        .map((token) => Number(token.split('/')[0]))
+        .filter((index) => Number.isInteger(index) && index > 0);
+      if (indices.length >= 3) faces.push(indices);
+    }
+  }
+
+  if (positions.length === 0 || faces.length === 0) {
+    throw new Error('El archivo LLAVERO DEL LOGO no contiene geometría válida.');
+  }
+
+  const vertexIds = positions.map((position) =>
+    mesh.addVertex(position[0], position[1], position[2]).id,
+  );
+  for (const face of faces) {
+    const ids = face.map((index) => vertexIds[index - 1]).filter(Boolean);
+    if (ids.length >= 3) mesh.addFace(ids);
+  }
+
+  if (mesh.vertices.length === 0 || mesh.faces.length === 0) {
+    throw new Error('No se pudo construir la malla del llavero.');
+  }
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  for (const vertex of mesh.vertices) {
+    minX = Math.min(minX, vertex.position[0]);
+    minY = Math.min(minY, vertex.position[1]);
+    minZ = Math.min(minZ, vertex.position[2]);
+    maxX = Math.max(maxX, vertex.position[0]);
+    maxY = Math.max(maxY, vertex.position[1]);
+    maxZ = Math.max(maxZ, vertex.position[2]);
+  }
+
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+  const centerZ = (minZ + maxZ) / 2;
+  const maxDimension = Math.max(maxX - minX, maxY - minY, maxZ - minZ);
+  const scale = maxDimension > 0 ? size / maxDimension : 1;
+  for (const vertex of mesh.vertices) {
+    vertex.position = [
+      (vertex.position[0] - centerX) * scale,
+      (vertex.position[1] - centerY) * scale,
+      (vertex.position[2] - centerZ) * scale,
+    ];
+  }
+
+  mesh.clearCustomNormals();
+  mesh.rebuildIndices();
+  return mesh;
+}
+
+export async function createPrimitiveMeshAsync(
+  type: PrimitiveType,
+  options: PrimitiveOptions = {},
+): Promise<EditableMesh> {
+  if (type !== 'llavero_logo') return createPrimitiveMesh(type, options);
+
+  const response = await fetch('/assets/LLAVERO DEL LOGO.obj');
+  if (!response.ok) {
+    throw new Error(`No se pudo cargar el llavero (HTTP ${response.status}).`);
+  }
+  return createLlaveroLogoMesh(await response.text(), options.size ?? 2);
+}
+
 export function createPrimitiveMesh(
   type: PrimitiveType,
   options: PrimitiveOptions = {},
@@ -633,7 +723,7 @@ export function createPrimitiveMesh(
       );
     case 'pyramid':
       return createPyramidMesh(options.size ?? 2, options.height ?? 2);
-    case 'suzanne':
-      return createSuzanneMesh(options.size ?? 1);
+    case 'llavero_logo':
+      throw new Error('LLAVERO DEL LOGO debe cargarse de forma asincrónica.');
   }
 }

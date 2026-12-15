@@ -5,6 +5,7 @@ import {
   Cone,
   Cylinder,
   Globe,
+  KeyRound,
   Minus,
   Plus,
   Pyramid,
@@ -300,35 +301,20 @@ export const PrimitiveMenu: React.FC<PrimitiveMenuProps> = ({
           </div>
         </button>
 
-        {/* Suzanne */}
+        {/* LLAVERO DEL LOGO */}
         <button
           type="button"
-          data-tutorial-target="primitive-suzanne"
-          onClick={() => handleAdd('suzanne')}
+          data-tutorial-target="primitive-llavero-logo"
+          onClick={() => handleAdd('llavero_logo')}
           className="w-full min-h-[48px] px-3 py-2 rounded-md bg-[#262a31] hover:bg-[#2f343d] active:bg-[#383e48] border border-transparent hover:border-[#5ecd6e]/40 flex items-center gap-3 text-left transition-colors"
         >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.9"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            className="w-5 h-5 text-[#5ecd6e] shrink-0"
-          >
-            <circle cx="4.5" cy="11" r="2.5" />
-            <circle cx="19.5" cy="11" r="2.5" />
-            <path d="M7 10.5C7 7 9.2 4.5 12 4.5s5 2.5 5 6c0 2-.7 3.5-1.5 4.8-.6 1-1.3 3.7-3.5 3.7s-2.9-2.7-3.5-3.7C7.7 14 7 12.5 7 10.5Z" />
-            <circle cx="10.2" cy="10.2" r="0.8" fill="currentColor" stroke="none" />
-            <circle cx="13.8" cy="10.2" r="0.8" fill="currentColor" stroke="none" />
-            <path d="M10.4 15.2h3.2" />
-          </svg>
+          <KeyRound className="w-5 h-5 text-[#5ecd6e] shrink-0" />
           <div className="min-w-0">
             <div className="text-xs font-semibold text-[#f3f4f6]">
-              Suzanne
+              LLAVERO DEL LOGO
             </div>
             <div className="text-[11px] text-[#9ca3af] font-mono-tabular">
-              Cabeza de mono poligonal · simétrica
+              Modelo OBJ · malla editable
             </div>
           </div>
         </button>

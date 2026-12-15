@@ -595,7 +595,7 @@ export const FloatingRadialMenu: React.FC<FloatingRadialMenuProps> = ({
       case 'add_cone':
       case 'add_torus':
       case 'add_pyramid':
-      case 'add_suzanne':
+      case 'add_llavero_logo':
         disabled = activeWorkspace !== 'layout' || workMode !== 'object';
         break;
       case 'tool_select':
@@ -1109,8 +1109,8 @@ export const FloatingRadialMenu: React.FC<FloatingRadialMenuProps> = ({
         onAddPrimitive('pyramid');
         closeAll();
         break;
-      case 'add_suzanne':
-        onAddPrimitive('suzanne');
+      case 'add_llavero_logo':
+        onAddPrimitive('llavero_logo');
         closeAll();
         break;
       case 'fill_mesh':
