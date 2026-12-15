@@ -6,6 +6,7 @@ import {
   ExternalLink,
   FileCode2,
   Eye,
+  Loader2,
   MessageSquare,
   Play,
   Plus,
@@ -37,6 +38,7 @@ import {
   type LocalGeometryDesign,
 } from '../core/code/localGeometryGenerator';
 import { parseLoopaCodeModel } from '../core/code/codeTransfer';
+import { generateLoopaCodeOnline } from '../core/code/codeGenerationClient';
 import { evaluateLoopaCode } from '../core/code/codeSandbox';
 import type {
   CodeEditorLanguage,
@@ -152,6 +154,7 @@ function createMessage(
   role: CodeChatMessage['role'],
   text: string,
   isError = false,
+  provider?: CodeChatMessage['provider'],
 ): CodeChatMessage {
   return {
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
@@ -159,6 +162,7 @@ function createMessage(
     text,
     createdAt: Date.now(),
     ...(isError ? { isError: true } : {}),
+    ...(provider ? { provider } : {}),
   };
 }
 
@@ -191,6 +195,8 @@ export function LoopaCodeWorkspace({
   );
   const [isViewerOpen, setIsViewerOpen] = useState(false);
   const [isSourceRunning, setIsSourceRunning] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [codeApiAvailable, setCodeApiAvailable] = useState<boolean | null>(null);
   const [showGeneratedCode, setShowGeneratedCode] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -222,6 +228,32 @@ export function LoopaCodeWorkspace({
       setIsLoading(false);
     }
   }, [projectId]);
+
+  useEffect(() => {
+    let active = true;
+    const checkApi = async () => {
+      try {
+        const response = await fetch('/api/code/status');
+        if (!response.ok) throw new Error('AI status unavailable');
+        const status: unknown = await response.json();
+        if (
+          !status ||
+          typeof status !== 'object' ||
+          !('available' in status) ||
+          typeof status.available !== 'boolean'
+        ) {
+          throw new Error('Invalid AI status');
+        }
+        if (active) setCodeApiAvailable(status.available);
+      } catch {
+        if (active) setCodeApiAvailable(false);
+      }
+    };
+    void checkApi();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const messagesEnd = messagesEndRef.current;
@@ -397,21 +429,59 @@ export function LoopaCodeWorkspace({
     }
   };
 
-  const handleSubmitPrompt = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmitPrompt = async (
+    event: React.FormEvent<HTMLFormElement>,
+  ) => {
     event.preventDefault();
     const request = prompt.trim();
-    if (!request || !activeChat) return;
+    if (!request || !activeChat || isGenerating) return;
 
     const userMessage = createMessage('user', request);
     const messages = [...activeChat.messages, userMessage];
+    setIsGenerating(true);
     setPrompt('');
     setError(null);
     setNotice(null);
+    persistChat({
+      ...activeChat,
+      title:
+        activeChat.messages.length === 0
+          ? makeChatTitle(request)
+          : activeChat.title,
+      messages,
+    });
 
+    let usedOnline = false;
     try {
-      const design = activeChat.design
-        ? applyLocalGeometryEdit(activeChat.design, request)
-        : generateLocalGeometry(request);
+      let onlineAvailable = codeApiAvailable;
+      if (onlineAvailable === null) {
+        try {
+          const statusResponse = await fetch('/api/code/status');
+          if (!statusResponse.ok) throw new Error('AI status unavailable');
+          const status: unknown = await statusResponse.json();
+          onlineAvailable =
+            status !== null &&
+            typeof status === 'object' &&
+            'available' in status &&
+            typeof status.available === 'boolean' &&
+            status.available;
+        } catch {
+          onlineAvailable = false;
+        }
+        setCodeApiAvailable(onlineAvailable);
+      }
+
+      usedOnline = onlineAvailable;
+      const design = onlineAvailable
+        ? await generateLoopaCodeOnline({
+            prompt: request,
+            ...(activeChat.design
+              ? { currentModel: activeChat.design }
+              : {}),
+          })
+        : activeChat.design
+          ? applyLocalGeometryEdit(activeChat.design, request)
+          : generateLocalGeometry(request);
       if (!design && activeChat.linkedObjectId) {
         const deleted = onDeleteGeneratedGeometry(activeChat.linkedObjectId);
         if (!deleted) {
@@ -439,7 +509,15 @@ export function LoopaCodeWorkspace({
           activeChat.messages.length === 0
             ? makeChatTitle(request)
             : activeChat.title,
-        messages: [...messages, createMessage('assistant', assistantText)],
+        messages: [
+          ...messages,
+          createMessage(
+            'assistant',
+            assistantText,
+            false,
+            onlineAvailable ? 'online' : 'local',
+          ),
+        ],
         design,
         linkedObjectId: design ? activeChat.linkedObjectId : null,
       });
@@ -447,7 +525,9 @@ export function LoopaCodeWorkspace({
       setShowGeneratedCode(true);
       setNotice(
         design
-          ? 'Geometría actualizada localmente. Puedes seguir pidiendo cambios.'
+          ? onlineAvailable
+            ? 'Geometría generada con IA. Puedes seguir pidiendo cambios.'
+            : 'Geometría actualizada localmente. Puedes seguir pidiendo cambios.'
           : activeChat.linkedObjectId
             ? 'Geometría eliminada del chat y del proyecto.'
             : 'Geometría retirada del chat; no se modificó el proyecto.',
@@ -460,7 +540,15 @@ export function LoopaCodeWorkspace({
       try {
         persistChat({
           ...activeChat,
-          messages: [...messages, createMessage('assistant', message, true)],
+          messages: [
+            ...messages,
+            createMessage(
+              'assistant',
+              message,
+              true,
+              usedOnline ? 'online' : 'local',
+            ),
+          ],
         });
       } catch (saveError) {
         setError(
@@ -471,6 +559,8 @@ export function LoopaCodeWorkspace({
         return;
       }
       setError(message);
+    } finally {
+      setIsGenerating(false);
     }
   };
 
@@ -574,7 +664,12 @@ export function LoopaCodeWorkspace({
           <div className="min-w-0">
             <h1 className="text-sm font-bold tracking-wide">LOOPA CODE</h1>
             <p className="truncate text-[11px] text-slate-400">
-              Proyecto: {projectName} · chats guardados localmente
+              Proyecto: {projectName} ·{' '}
+              {codeApiAvailable === null
+                ? 'comprobando IA'
+                : codeApiAvailable
+                  ? 'IA online conectada'
+                  : 'modo local'}
             </p>
           </div>
         </div>
@@ -866,7 +961,9 @@ export function LoopaCodeWorkspace({
                         {message.role === 'assistant' && (
                           <span className="mb-1 flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-cyan-300">
                             <Sparkles className="h-3 w-3" />
-                            LOOPA local
+                            {message.provider === 'online'
+                              ? 'LOOPA IA'
+                              : 'LOOPA local'}
                           </span>
                         )}
                         {message.text}
@@ -883,6 +980,16 @@ export function LoopaCodeWorkspace({
                       Describe un objeto sencillo. Después puedes pedir que agregue o
                       quite partes, o cambiar su tamaño.
                     </p>
+                  </div>
+                )}
+                {isGenerating && (
+                  <div className="flex justify-start">
+                    <div className="flex items-center gap-2 rounded-xl border border-cyan-400/20 bg-cyan-400/5 px-3 py-2.5 text-xs text-cyan-100">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      {codeApiAvailable === false
+                        ? 'Procesando localmente…'
+                        : 'Generando con IA…'}
+                    </div>
                   </div>
                 )}
                 <div ref={messagesEndRef} />
@@ -936,11 +1043,18 @@ export function LoopaCodeWorkspace({
                   />
                   <button
                     type="submit"
-                    disabled={!prompt.trim() || isLoading || !activeChat}
+                    disabled={
+                      !prompt.trim() ||
+                      isLoading ||
+                      isGenerating ||
+                      !activeChat
+                    }
                     className="flex h-10 shrink-0 items-center gap-1.5 rounded-lg bg-cyan-500 px-3 text-xs font-bold text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Send className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Enviar</span>
+                    <span className="hidden sm:inline">
+                      {isGenerating ? 'Generando...' : 'Enviar'}
+                    </span>
                   </button>
                 </div>
                 <p className="mt-1.5 text-right text-[9px] text-slate-600">

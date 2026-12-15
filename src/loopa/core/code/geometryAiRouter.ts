@@ -8,6 +8,9 @@ import { GoogleGenAI, Type } from '@google/genai';
 import type { CodeEditorLanguage } from './codeGeometryTypes.ts';
 import { evaluateLoopaCode } from './codeSandbox.ts';
 
+const GEMINI_GEOMETRY_MODEL =
+  process.env.LOOPA_CODE_GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+
 const SYSTEM_INSTRUCTION = `Eres LOOPA Geometry Architect, un generador experto de modelos y geometría 3D reales en LOOPA Code a partir de descripciones en lenguaje natural.
 
 SISTEMA DE COORDENADAS LOOPA:
@@ -79,7 +82,7 @@ export function createGeometryAiRouter(aiClient?: GoogleGenAI) {
     const configured = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim());
     res.json({
       configured,
-      model: 'gemini-4-hydrogen',
+      model: GEMINI_GEOMETRY_MODEL,
     });
   });
 
@@ -157,7 +160,7 @@ export function createGeometryAiRouter(aiClient?: GoogleGenAI) {
 
     try {
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: GEMINI_GEOMETRY_MODEL,
         contents: userMessage,
         config: {
           systemInstruction: SYSTEM_INSTRUCTION,

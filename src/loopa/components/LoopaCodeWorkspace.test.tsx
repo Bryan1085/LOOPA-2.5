@@ -6,6 +6,7 @@ import { loadCodeMemory } from '../core/code/codeMemory';
 import { generateLocalGeometry } from '../core/code/localGeometryGenerator';
 import { serializeLoopaCodeModel } from '../core/code/codeTransfer';
 import { getDefaultTemplateForLanguage } from '../core/code/codeTemplates';
+import * as codeGenerationClient from '../core/code/codeGenerationClient';
 
 vi.mock('./CustomNodePreview3D', () => ({
   CustomNodePreview3D: () => <div data-testid="custom-node-preview-3d" />,
@@ -14,6 +15,13 @@ vi.mock('./CustomNodePreview3D', () => ({
 describe('LOOPA CODE workspace', () => {
   beforeEach(() => {
     window.localStorage.clear();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ available: false }),
+      })),
+    );
     vi.spyOn(assistantClient, 'fetchNodeAssistantStatus');
     vi.spyOn(assistantClient, 'generateCustomNodeWithAssistant');
   });
@@ -21,6 +29,7 @@ describe('LOOPA CODE workspace', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it('opens supported source files as read-only text', async () => {
@@ -103,6 +112,45 @@ describe('LOOPA CODE workspace', () => {
     fireEvent.keyDown(prompt, { key: 'Enter', code: 'Enter' });
 
     expect(await screen.findByText(/Cubo ·/)).toBeTruthy();
+  });
+
+  it('uses the online AI provider when it is configured', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({ available: true }),
+      })),
+    );
+    const onlineDesign = generateLocalGeometry('Crea una mesa');
+    const onlineSpy = vi
+      .spyOn(codeGenerationClient, 'generateLoopaCodeOnline')
+      .mockResolvedValue(onlineDesign);
+
+    render(
+      <LoopaCodeWorkspace
+        projectId="project-online-ai"
+        projectName="Proyecto"
+        onClose={vi.fn()}
+        onAddGeneratedGeometry={vi.fn(() => 'object-online')}
+        onUpdateGeneratedGeometry={vi.fn(() => true)}
+        onDeleteGeneratedGeometry={vi.fn(() => true)}
+      />,
+    );
+
+    expect(await screen.findByText(/IA online conectada/)).toBeTruthy();
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Descripción del diseño' }),
+      { target: { value: 'Crea una mesa' } },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+
+    await waitFor(() =>
+      expect(onlineSpy).toHaveBeenCalledWith({
+        prompt: 'Crea una mesa',
+      }),
+    );
+    expect(await screen.findByText('LOOPA IA')).toBeTruthy();
   });
 
   it('opens the local 3D viewer without calling Gemini and remembers accepted designs', async () => {

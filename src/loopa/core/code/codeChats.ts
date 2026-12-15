@@ -11,6 +11,7 @@ export interface CodeChatMessage {
   text: string;
   createdAt: number;
   isError?: boolean;
+  provider?: 'online' | 'local';
 }
 
 export interface CodeChat {
@@ -91,7 +92,10 @@ function isMessage(value: unknown): value is CodeChatMessage {
     typeof value.text === 'string' &&
     typeof value.createdAt === 'number' &&
     Number.isFinite(value.createdAt) &&
-    (value.isError === undefined || typeof value.isError === 'boolean')
+    (value.isError === undefined || typeof value.isError === 'boolean') &&
+    (value.provider === undefined ||
+      value.provider === 'online' ||
+      value.provider === 'local')
   );
 }
 
