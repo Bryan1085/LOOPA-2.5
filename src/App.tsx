@@ -7,6 +7,9 @@ import { lazy, Suspense } from 'react';
 
 const LoopaApp = lazy(() => import('./loopa/App'));
 const CompanionApp = lazy(() => import('./loopa/companion/CompanionApp'));
+const LoopaCodeWebPage = lazy(
+  () => import('./loopa/components/LoopaCodeWebPage'),
+);
 
 function isCompanionRoute(): boolean {
   if (typeof window === 'undefined') return false;
@@ -16,15 +19,27 @@ function isCompanionRoute(): boolean {
   return params.has('companion') || (params.has('session') && params.has('token'));
 }
 
+function isLoopaCodeWebRoute(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.location.pathname.replace(/\/+$/, '') === '/code';
+}
+
 function LoadingScreen() {
   return <div className="loopa-loading" aria-label="Cargando LOOPA" />;
 }
 
 export default function App() {
   const companionMode = isCompanionRoute();
+  const loopaCodeWebMode = isLoopaCodeWebRoute();
   return (
     <Suspense fallback={<LoadingScreen />}>
-      {companionMode ? <CompanionApp /> : <LoopaApp />}
+      {companionMode ? (
+        <CompanionApp />
+      ) : loopaCodeWebMode ? (
+        <LoopaCodeWebPage />
+      ) : (
+        <LoopaApp />
+      )}
     </Suspense>
   );
 }

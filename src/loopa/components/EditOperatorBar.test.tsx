@@ -113,3 +113,21 @@ describe('EditOperatorBar integer parameter fields', () => {
     expect(scaleInput).toHaveValue(2);
   });
 });
+
+describe('EditOperatorBar circle controls', () => {
+  it('updates the live circle scale with its numeric control', () => {
+    render(
+      <StatefulEditOperatorBar
+        session={createSession({
+          type: 'circle',
+          params: { radiusScale: 1 },
+        })}
+      />,
+    );
+
+    const scale = screen.getByRole('spinbutton');
+    expect(scale).toHaveValue(1);
+    fireEvent.change(scale, { target: { value: '2.5' } });
+    expect(scale).toHaveValue(2.5);
+  });
+});

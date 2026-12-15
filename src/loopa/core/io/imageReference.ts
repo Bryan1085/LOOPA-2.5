@@ -13,6 +13,12 @@ export interface LoadedImageReferencePayload {
   wasResizedForWebGL: boolean;
 }
 
+export interface AiReferenceImagePayload {
+  name: string;
+  mimeType: 'image/jpeg';
+  dataUrl: string;
+}
+
 export function isSupportedReferenceImageFile(file: {
   name: string;
   type: string;
@@ -145,4 +151,40 @@ export async function loadReferenceImageFile(
     naturalHeight: finalHeight,
     wasResizedForWebGL,
   };
+}
+
+export async function prepareAiReferenceImageFile(
+  file: File,
+): Promise<AiReferenceImagePayload> {
+  const loaded = await loadReferenceImageFile(file);
+  const { width, height, img } = await measureImageElement(
+    loaded.imageDataUrl,
+  );
+  const canvas = document.createElement('canvas');
+  const context = canvas.getContext('2d');
+  if (!context) {
+    throw new Error('No se pudo preparar la imagen para el análisis visual.');
+  }
+
+  for (const maxDimension of [1024, 768, 512]) {
+    const ratio = Math.min(1, maxDimension / width, maxDimension / height);
+    canvas.width = Math.max(1, Math.round(width * ratio));
+    canvas.height = Math.max(1, Math.round(height * ratio));
+    context.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+    for (const quality of [0.82, 0.72, 0.62]) {
+      const dataUrl = canvas.toDataURL('image/jpeg', quality);
+      const base64 = dataUrl.split(',')[1] ?? '';
+      const estimatedBytes = Math.floor((base64.length * 3) / 4);
+      if (estimatedBytes <= 900_000) {
+        return {
+          name: loaded.fileName,
+          mimeType: 'image/jpeg',
+          dataUrl,
+        };
+      }
+    }
+  }
+
+  throw new Error('La imagen de referencia no se pudo reducir a menos de 1 MB.');
 }

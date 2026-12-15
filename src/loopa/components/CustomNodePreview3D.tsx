@@ -6,11 +6,13 @@ import { EditableMesh, type SerializedEditableMesh } from '../core/mesh/Editable
 interface CustomNodePreview3DProps {
   mesh: SerializedEditableMesh | null;
   emptyLabel?: string;
+  className?: string;
 }
 
 export const CustomNodePreview3D: React.FC<CustomNodePreview3DProps> = ({
   mesh,
   emptyLabel = 'Ejecuta una prueba para previsualizar la geometría 3D generada.',
+  className,
 }) => {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -231,7 +233,7 @@ export const CustomNodePreview3D: React.FC<CustomNodePreview3DProps> = ({
   return (
     <div
       data-testid="custom-node-preview-3d"
-      className="relative h-48 w-full overflow-hidden rounded-lg border border-[#2b303c] bg-[#11141a]"
+      className={`relative ${className ?? 'h-48'} w-full overflow-hidden rounded-lg border border-[#2b303c] bg-[#11141a]`}
     >
       {webglUnavailable ? (
         <div className="flex h-full items-center justify-center p-4 text-center text-[11px] text-[#94a3b8]">

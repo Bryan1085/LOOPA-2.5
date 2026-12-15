@@ -666,7 +666,7 @@ export function inferGeometryOrigin(obj: SceneObjectData): GeometryOriginType {
     );
     return usesInstance ? 'procedural_instance' : 'procedural';
   }
-  return 'original';
+  return obj.geometryOrigin === 'loopa_code' ? 'loopa_code' : 'original';
 }
 
 export function bumpObjectVersions(
@@ -1238,6 +1238,7 @@ export function normalizeProjectHierarchy(raw: unknown): ProjectData | null {
                   ? 'procedural_instance'
                   : 'procedural'
               : o.geometryOrigin === 'procedural' ||
+                  o.geometryOrigin === 'loopa_code' ||
                   o.geometryOrigin === 'object_info_linked' ||
                   o.geometryOrigin === 'procedural_instance'
                 ? o.geometryOrigin

@@ -173,6 +173,20 @@
   }
 }
 
+html:has(.loopa-code-web-page),
+body:has(.loopa-code-web-page) {
+  height: auto;
+  min-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: auto;
+}
+
+body:has(.loopa-code-web-page) #root {
+  height: auto;
+  min-height: 100%;
+  overflow: visible;
+}
+
 .loopa-loading {
   position: fixed;
   inset: 0;

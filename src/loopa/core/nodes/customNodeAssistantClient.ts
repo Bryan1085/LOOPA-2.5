@@ -15,6 +15,18 @@ export interface NodeAssistantChatMessage {
   text: string;
 }
 
+export interface NodeAssistantReferenceImage {
+  name: string;
+  mimeType: string;
+  dataUrl: string;
+}
+
+export interface NodeAssistantMemoryExample {
+  name: string;
+  summary: string;
+  code: string;
+}
+
 export interface NodeAssistantGenerateResponse {
   ok: true;
   summary: string;
@@ -36,6 +48,8 @@ export async function generateCustomNodeWithAssistant(payload: {
   prompt: string;
   currentNode?: CustomNodePackage;
   history?: NodeAssistantChatMessage[];
+  referenceImages?: NodeAssistantReferenceImage[];
+  memory?: NodeAssistantMemoryExample[];
 }): Promise<NodeAssistantGenerateResponse> {
   const res = await fetch('/api/nodes/assistant', {
     method: 'POST',

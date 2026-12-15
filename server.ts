@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import fs from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import path from 'node:path';
@@ -7,6 +8,8 @@ import { createCompanionBridgeServer } from './src/loopa/companion/bridgeServer.
 import { createProjectSyncServer } from './src/loopa/cloud-sync/projectSyncServer.ts';
 import { createNodeAssistantRouter } from './src/loopa/core/nodes/assistantRouter.ts';
 import { createGeometryAiRouter } from './src/loopa/core/code/geometryAiRouter.ts';
+import { createCodeGenerationRouter } from './src/loopa/core/code/codeGenerationRouter.ts';
+import { createGeminiCodeGenerationAdapter } from './src/loopa/core/code/geminiCodeGenerationAdapter.ts';
 
 function getAiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -42,10 +45,19 @@ export async function createLoopaServer(): Promise<ReturnType<typeof createHttpS
   const projectSync = createProjectSyncServer({
     createCompanionPairing: companionBridge.createPairingForSession,
   });
+  const isPublicDeployment =
+    process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
+  const codeAi = isPublicDeployment ? null : getAiClient();
   await Promise.all([companionBridge.ready, projectSync.ready]);
   app.use('/api/companion', companionBridge.router);
   app.use('/api/project-sync', projectSync.router);
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '8mb' }));
+  app.use(
+    '/api/code',
+    createCodeGenerationRouter(
+      codeAi ? createGeminiCodeGenerationAdapter(codeAi) : undefined,
+    ),
+  );
   app.use('/api/nodes/assistant', createNodeAssistantRouter());
   app.use('/api/ai/generate-geometry', createGeometryAiRouter());
 

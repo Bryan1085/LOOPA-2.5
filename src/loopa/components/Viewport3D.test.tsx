@@ -116,6 +116,26 @@ function createViewportProps(
   };
 }
 
+function createCircleOperatorSession(radiusScale = 1) {
+  return {
+    objectId: "object-1",
+    baseMesh: {
+      vertices: [],
+      edges: [],
+      faces: [],
+      nextVertexNum: 1,
+      nextEdgeNum: 1,
+      nextFaceNum: 1,
+    },
+    baseSelectionMode: "face" as const,
+    baseSelectedIds: [],
+    config: {
+      type: "circle" as const,
+      params: { radiusScale },
+    },
+  };
+}
+
 describe("Viewport3D keyboard shortcut controls", () => {
   it("updates extrude distance from mouse movement and renders an axis guide", () => {
     const onUpdateOperatorConfig = vi.fn();
@@ -161,6 +181,185 @@ describe("Viewport3D keyboard shortcut controls", () => {
     });
   });
 
+  it("confirms an extrusion with the physical left mouse button", () => {
+    const onConfirmOperator = vi.fn();
+    const operatorSession = {
+      objectId: "object-1",
+      baseMesh: {
+        vertices: [],
+        edges: [],
+        faces: [],
+        nextVertexNum: 1,
+        nextEdgeNum: 1,
+        nextFaceNum: 1,
+      },
+      baseSelectionMode: "face" as const,
+      baseSelectedIds: [],
+      config: {
+        type: "extrude" as const,
+        params: {
+          distance: 0.2,
+          axis: "normal" as const,
+          individual: false,
+        },
+      },
+    };
+    render(
+      <Viewport3D
+        {...createViewportProps({
+          workMode: "edit",
+          operatorSession,
+          onConfirmOperator,
+        })}
+      />,
+    );
+
+    fireEvent.pointerDown(screen.getByTestId("viewport-engine-mount"), {
+      button: 0,
+      pointerType: "mouse",
+    });
+
+    expect(onConfirmOperator).toHaveBeenCalledOnce();
+  });
+
+  it("sets a normal offset of 0.01 and confirms extrusion with the physical right mouse button", () => {
+    const onConfirmOperator = vi.fn();
+    const onUpdateOperatorConfig = vi.fn();
+    const operatorSession = {
+      objectId: "object-1",
+      baseMesh: {
+        vertices: [],
+        edges: [],
+        faces: [],
+        nextVertexNum: 1,
+        nextEdgeNum: 1,
+        nextFaceNum: 1,
+      },
+      baseSelectionMode: "face" as const,
+      baseSelectedIds: [],
+      config: {
+        type: "extrude" as const,
+        params: {
+          distance: 0.2,
+          axis: "x" as const,
+          individual: false,
+        },
+      },
+    };
+    const props = createViewportProps({
+      workMode: "edit",
+      operatorSession,
+      onConfirmOperator,
+      onUpdateOperatorConfig,
+    });
+    const { rerender } = render(<Viewport3D {...props} />);
+
+    fireEvent.pointerDown(screen.getByTestId("viewport-engine-mount"), {
+      button: 2,
+      pointerType: "mouse",
+    });
+
+    expect(onUpdateOperatorConfig).toHaveBeenCalledWith({
+      type: "extrude",
+      params: { distance: 0.01, axis: "normal", individual: false },
+    });
+    expect(onConfirmOperator).not.toHaveBeenCalled();
+
+    rerender(
+      <Viewport3D
+        {...props}
+        operatorSession={{
+          ...operatorSession,
+          config: {
+            type: "extrude",
+            params: { distance: 0.01, axis: "normal", individual: false },
+          },
+        }}
+      />,
+    );
+
+    expect(onConfirmOperator).toHaveBeenCalledOnce();
+  });
+
+  it("shows a circle scale guide and adjusts the preview from pointer movement", () => {
+    const onUpdateOperatorConfig = vi.fn<
+      React.ComponentProps<typeof Viewport3D>["onUpdateOperatorConfig"]
+    >();
+    render(
+      <Viewport3D
+        {...createViewportProps({
+          workMode: "edit",
+          operatorSession: createCircleOperatorSession(),
+          onUpdateOperatorConfig,
+        })}
+      />,
+    );
+
+    expect(screen.getByTestId("circle-scale-guide")).toHaveAttribute(
+      "aria-label",
+      "Gizmo de escala del círculo 1.00",
+    );
+    fireEvent.pointerMove(window, {
+      clientX: 120,
+      clientY: 25,
+      pointerType: "mouse",
+    });
+
+    expect(onUpdateOperatorConfig).toHaveBeenCalledWith({
+      type: "circle",
+      params: { radiusScale: expect.any(Number) },
+    });
+    const updatedConfig = onUpdateOperatorConfig.mock.calls[0][0];
+    expect(updatedConfig.type).toBe("circle");
+    if (updatedConfig.type === "circle") {
+      expect(updatedConfig.params.radiusScale).toBeGreaterThan(1);
+    }
+  });
+
+  it("confirms circle by mouse click or touch release", () => {
+    const onConfirmOperator = vi.fn();
+    const { rerender } = render(
+      <Viewport3D
+        {...createViewportProps({
+          workMode: "edit",
+          operatorSession: createCircleOperatorSession(),
+          onConfirmOperator,
+        })}
+      />,
+    );
+
+    fireEvent.pointerDown(screen.getByTestId("viewport-engine-mount"), {
+      button: 0,
+      pointerType: "mouse",
+    });
+    expect(onConfirmOperator).toHaveBeenCalledOnce();
+
+    onConfirmOperator.mockClear();
+    rerender(
+      <Viewport3D
+        {...createViewportProps({
+          workMode: "edit",
+          operatorSession: createCircleOperatorSession(),
+          onConfirmOperator,
+        })}
+      />,
+    );
+
+    fireEvent.pointerDown(screen.getByTestId("viewport-engine-mount"), {
+      button: 0,
+      pointerType: "touch",
+      pointerId: 7,
+      clientX: 20,
+      clientY: 25,
+    });
+    expect(onConfirmOperator).not.toHaveBeenCalled();
+    fireEvent.pointerUp(window, {
+      pointerType: "touch",
+      pointerId: 7,
+    });
+    expect(onConfirmOperator).toHaveBeenCalledOnce();
+  });
+
   it("starts, confirms, and cancels keyboard-driven transforms", () => {
     const ref = createRef<Viewport3DHandle>();
     viewportEngineMocks.beginKeyboardTransform.mockClear();
@@ -203,6 +402,71 @@ describe("Viewport3D keyboard shortcut controls", () => {
       "top",
       true,
     );
+  });
+});
+
+describe("Viewport3D quick edit tools", () => {
+  it("shows the shortcut palette and starts its selected action", () => {
+    const onStartOperator = vi.fn();
+    const onQuickTransform = vi.fn();
+    const onHideSelected = vi.fn();
+    const onConnectVertexPath = vi.fn();
+    const onSelectConnectedComponent = vi.fn();
+    render(
+      <Viewport3D
+        {...createViewportProps({
+          workMode: "edit",
+          onStartOperator,
+          onQuickTransform,
+          onHideSelected,
+          onConnectVertexPath,
+          onSelectConnectedComponent,
+        })}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("viewport-quick-tools-toggle"));
+    expect(screen.getByRole("toolbar", { name: "Herramientas rápidas de edición" })).toBeInTheDocument();
+    for (const label of [
+      "Extruir (E)",
+      "Insertar (I)",
+      "Escalar (S)",
+      "Rotar (R)",
+      "Seleccionar conectado (L)",
+      "Mover (G)",
+      "Conectar vértices (J)",
+      "Fusionar (M)",
+      "Ocultar selección (H)",
+    ]) {
+      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+    }
+
+    const activateTool = (label: string) => {
+      if (!screen.queryByTestId("viewport-quick-tools")) {
+        fireEvent.click(screen.getByTestId("viewport-quick-tools-toggle"));
+      }
+      fireEvent.click(screen.getByRole("button", { name: label }));
+    };
+
+    activateTool("Extruir (E)");
+    activateTool("Insertar (I)");
+    activateTool("Escalar (S)");
+    activateTool("Rotar (R)");
+    activateTool("Seleccionar conectado (L)");
+    activateTool("Mover (G)");
+    activateTool("Conectar vértices (J)");
+    activateTool("Fusionar (M)");
+    activateTool("Ocultar selección (H)");
+
+    expect(onStartOperator).toHaveBeenNthCalledWith(1, "extrude");
+    expect(onStartOperator).toHaveBeenNthCalledWith(2, "inset");
+    expect(onStartOperator).toHaveBeenNthCalledWith(3, "merge");
+    expect(onQuickTransform).toHaveBeenNthCalledWith(1, "scale");
+    expect(onQuickTransform).toHaveBeenNthCalledWith(2, "rotate");
+    expect(onQuickTransform).toHaveBeenNthCalledWith(3, "move");
+    expect(onSelectConnectedComponent).toHaveBeenCalledOnce();
+    expect(onConnectVertexPath).toHaveBeenCalledOnce();
+    expect(onHideSelected).toHaveBeenCalledOnce();
   });
 });
 

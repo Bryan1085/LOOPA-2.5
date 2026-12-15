@@ -1,0 +1,218 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { LoopaCodeWorkspace } from './LoopaCodeWorkspace';
+import * as assistantClient from '../core/nodes/customNodeAssistantClient';
+import { loadCodeMemory } from '../core/code/codeMemory';
+import { generateLocalGeometry } from '../core/code/localGeometryGenerator';
+import { serializeLoopaCodeModel } from '../core/code/codeTransfer';
+
+vi.mock('./CustomNodePreview3D', () => ({
+  CustomNodePreview3D: () => <div data-testid="custom-node-preview-3d" />,
+}));
+
+describe('LOOPA CODE workspace', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    vi.spyOn(assistantClient, 'fetchNodeAssistantStatus');
+    vi.spyOn(assistantClient, 'generateCustomNodeWithAssistant');
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('opens supported source files as read-only text', async () => {
+    const { container } = render(
+      <LoopaCodeWorkspace
+        projectId="project-reader"
+        projectName="Proyecto"
+        onClose={vi.fn()}
+        onAddGeneratedGeometry={vi.fn(() => 'object-reader')}
+        onUpdateGeneratedGeometry={vi.fn(() => true)}
+        onDeleteGeneratedGeometry={vi.fn(() => true)}
+      />,
+    );
+    const fileInput = container.querySelector('input[type="file"]');
+    expect(fileInput).toBeTruthy();
+
+    fireEvent.change(fileInput!, {
+      target: {
+        files: [
+          new File(['print("hola")'], 'ejemplo.py', {
+            type: 'text/x-python',
+          }),
+        ],
+      },
+    });
+
+    expect(await screen.findByText(/ejemplo.py · Python/)).toBeTruthy();
+    expect(screen.getByText('print("hola")')).toBeTruthy();
+    expect(screen.getByText(/No se ejecutan ni se envían/)).toBeTruthy();
+  });
+
+  it('opens the local 3D viewer without calling Gemini and remembers accepted designs', async () => {
+    const onAddGeneratedGeometry = vi.fn(() => 'generated-object');
+    render(
+      <LoopaCodeWorkspace
+        projectId="project-geometry"
+        projectName="Proyecto"
+        onClose={vi.fn()}
+        onAddGeneratedGeometry={onAddGeneratedGeometry}
+        onUpdateGeneratedGeometry={vi.fn(() => true)}
+        onDeleteGeneratedGeometry={vi.fn(() => true)}
+      />,
+    );
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Descripción del diseño' }), {
+      target: { value: 'Crea un cubo de 3 unidades' },
+    });
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Enviar' }),
+    );
+
+    expect(await screen.findByText('Visor 3D · Cubo')).toBeTruthy();
+    expect(screen.getByTestId('custom-node-preview-3d')).toBeTruthy();
+    expect(assistantClient.fetchNodeAssistantStatus).not.toHaveBeenCalled();
+    expect(assistantClient.generateCustomNodeWithAssistant).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Añadir al proyecto' })[0],
+    );
+
+    await waitFor(() => {
+      expect(onAddGeneratedGeometry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          vertices: expect.any(Array),
+          faces: expect.any(Array),
+        }),
+        'Cubo',
+      );
+    });
+    expect(loadCodeMemory('project-geometry')).toHaveLength(1);
+    expect(screen.getByText(/Geometría confirmada y vinculada al proyecto/)).toBeTruthy();
+  });
+
+  it('updates the linked project geometry after a follow-up request', async () => {
+    const onAddGeneratedGeometry = vi.fn(() => 'generated-object');
+    const onUpdateGeneratedGeometry = vi.fn(() => true);
+    render(
+      <LoopaCodeWorkspace
+        projectId="project-follow-up"
+        projectName="Proyecto"
+        onClose={vi.fn()}
+        onAddGeneratedGeometry={onAddGeneratedGeometry}
+        onUpdateGeneratedGeometry={onUpdateGeneratedGeometry}
+        onDeleteGeneratedGeometry={vi.fn(() => true)}
+      />,
+    );
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Descripción del diseño' }), {
+      target: { value: 'Crea un vehículo' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Enviar' }));
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: 'Añadir al proyecto' }))[0],
+    );
+    await waitFor(() => expect(onAddGeneratedGeometry).toHaveBeenCalledTimes(1));
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Descripción del diseño' }), {
+      target: { value: 'Quita las ruedas' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+
+    await waitFor(() => expect(onUpdateGeneratedGeometry).toHaveBeenCalledWith(
+      'generated-object',
+      expect.objectContaining({
+        vertices: expect.any(Array),
+        faces: expect.any(Array),
+      }),
+      'Vehículo',
+    ));
+    expect(screen.getByText(/Quité wheel de Vehículo/)).toBeTruthy();
+  });
+
+  it('keeps the project object when its chat is deleted', async () => {
+    const onAddGeneratedGeometry = vi.fn(() => 'generated-object');
+    const onDeleteGeneratedGeometry = vi.fn(() => true);
+    render(
+      <LoopaCodeWorkspace
+        projectId="project-delete-chat"
+        projectName="Proyecto"
+        onClose={vi.fn()}
+        onAddGeneratedGeometry={onAddGeneratedGeometry}
+        onUpdateGeneratedGeometry={vi.fn(() => true)}
+        onDeleteGeneratedGeometry={onDeleteGeneratedGeometry}
+      />,
+    );
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Descripción del diseño' }), {
+      target: { value: 'Crea una mesa' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Enviar' }));
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: 'Añadir al proyecto' }))[0],
+    );
+    await waitFor(() => expect(onAddGeneratedGeometry).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Eliminar conversación' }));
+    await waitFor(() => expect(screen.getByText(/objetos del proyecto se conservaron/)).toBeTruthy());
+    expect(onAddGeneratedGeometry).toHaveBeenCalledTimes(1);
+    expect(onDeleteGeneratedGeometry).not.toHaveBeenCalled();
+  });
+
+  it('deletes a linked project object only when the prompt removes the whole design', async () => {
+    const onDeleteGeneratedGeometry = vi.fn(() => true);
+    render(
+      <LoopaCodeWorkspace
+        projectId="project-remove-object"
+        projectName="Proyecto"
+        onClose={vi.fn()}
+        onAddGeneratedGeometry={vi.fn(() => 'generated-object')}
+        onUpdateGeneratedGeometry={vi.fn(() => true)}
+        onDeleteGeneratedGeometry={onDeleteGeneratedGeometry}
+      />,
+    );
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Descripción del diseño' }), {
+      target: { value: 'Crea un vehículo' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Enviar' }));
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: 'Añadir al proyecto' }))[0],
+    );
+    await waitFor(() => expect(onDeleteGeneratedGeometry).not.toHaveBeenCalled());
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Descripción del diseño' }), {
+      target: { value: 'Elimina el vehículo' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+
+    await waitFor(() => expect(onDeleteGeneratedGeometry).toHaveBeenCalledWith(
+      'generated-object',
+    ));
+    expect(screen.getByText(/Geometría eliminada del chat y del proyecto/)).toBeTruthy();
+  });
+
+  it('previews a valid pasted LOOPA CODE model package', async () => {
+    render(
+      <LoopaCodeWorkspace
+        projectId="project-import-code"
+        projectName="Proyecto"
+        onClose={vi.fn()}
+        onAddGeneratedGeometry={vi.fn(() => 'generated-object')}
+        onUpdateGeneratedGeometry={vi.fn(() => true)}
+        onDeleteGeneratedGeometry={vi.fn(() => true)}
+      />,
+    );
+
+    fireEvent.click(screen.getByText('Importar código de LOOPA CODE Web'));
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Código JSON para importar un modelo' }),
+      { target: { value: serializeLoopaCodeModel(generateLocalGeometry('Crea un perro')) } },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Previsualizar modelo' }));
+
+    expect(await screen.findByText('Visor 3D · Perro')).toBeTruthy();
+    expect(screen.getByText(/Importé “Perro”/)).toBeTruthy();
+  });
+});

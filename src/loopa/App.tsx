@@ -39,6 +39,7 @@ import { SettingsModal, SettingsTabId } from './components/SettingsModal';
 import { TimelapseModal } from './components/TimelapseModal';
 import { SceneStatsInfo, TopBar, WorkspaceId } from './components/TopBar';
 import { LoopaAiAdvisorModal } from './components/LoopaAiAdvisorModal';
+import { LoopaCodeWorkspace } from './components/LoopaCodeWorkspace';
 import { TutorialFloatingHud } from './components/academy/TutorialFloatingHud';
 import { TutorialSpotlightOverlay } from './components/academy/TutorialSpotlightOverlay';
 import { subscribeAcademyActions } from './core/academy/actionBus';
@@ -238,6 +239,7 @@ export default function App() {
   const [settingsModalTab, setSettingsModalTab] =
     useState<SettingsTabId | null>(null);
   const [aiAdvisorOpen, setAiAdvisorOpen] = useState(false);
+  const [codeWorkspaceOpen, setCodeWorkspaceOpen] = useState(false);
   const [academyProgress, setAcademyProgress] = useState<AcademyProgressState>(() =>
     loadAcademyProgress(),
   );
@@ -4302,11 +4304,21 @@ export default function App() {
           onOpenMaterials={() => handleLaunchAppFromEcosystem('materials')}
           onOpenUVs={() => handleLaunchAppFromEcosystem('uvs')}
           onOpenNodes={() => handleLaunchAppFromEcosystem('nodes')}
-          onOpenCode={() => handleLaunchAppFromEcosystem('code')}
+          onOpenCode={() => setCodeWorkspaceOpen(true)}
           onOpenTimelapse={(proj) => {
             setTimelapseTarget({ id: proj.id, name: proj.name });
           }}
           onNotify={store.showToast}
+        />
+      )}
+      {!DEMO_MODE && codeWorkspaceOpen && (
+        <LoopaCodeWorkspace
+          projectId={store.project.id}
+          projectName={store.project.name}
+          onClose={() => setCodeWorkspaceOpen(false)}
+          onAddGeneratedGeometry={store.addGeneratedMesh}
+          onUpdateGeneratedGeometry={store.updateGeneratedMesh}
+          onDeleteGeneratedGeometry={store.deleteGeneratedMesh}
         />
       )}
 

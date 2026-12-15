@@ -4279,6 +4279,183 @@ export function useModelerStore() {
     ],
   );
 
+  const addGeneratedMesh = useCallback(
+    (
+      serializedMesh: SerializedEditableMesh,
+      objectName: string,
+    ): string | null => {
+      const mesh = EditableMesh.fromJSON(serializedMesh);
+      if (mesh.vertices.length < 3 || mesh.faces.length === 0) {
+        showToast('La geometría generada no contiene caras válidas');
+        return null;
+      }
+
+      pushHistory(makeSnapshot());
+      const baseName = objectName.trim() || 'Geometría LOOPA CODE';
+      const existingCount = activeObjects.filter((object) =>
+        object.name.startsWith(baseName),
+      ).length;
+      const finalName =
+        existingCount === 0 ? baseName : `${baseName} ${existingCount + 1}`;
+      const resolvedCollectionId = activeScene.activeCollectionId;
+      const defaultMat = projectMaterials[0];
+      const newObject: SceneObjectData = {
+        id: generateId('obj'),
+        name: finalName,
+        objectType: 'mesh',
+        primitiveType: 'custom',
+        collectionId: resolvedCollectionId,
+        visible: true,
+        locked: false,
+        transform: {
+          position: [0, 0, 0],
+          rotation: [0, 0, 0],
+          scale: [1, 1, 1],
+        },
+        mesh: mesh.toJSON(),
+        materialId: defaultMat.id,
+        material: toMaterialSlot(defaultMat),
+        shading: 'flat',
+        modifiers: [],
+        geometryOrigin: 'loopa_code',
+        geometryVersion: 1,
+        transformVersion: 1,
+        objectVersion: 1,
+      };
+
+      markTimelapseOp('add_generated_mesh', `Crear ${finalName}`);
+      setProject((projectData) =>
+        updateActiveScene(projectData, (scene) => ({
+          ...scene,
+          collections: scene.collections.map((collection) =>
+            collection.id === resolvedCollectionId
+              ? { ...collection, expanded: true }
+              : collection,
+          ),
+          objects: [...scene.objects, newObject],
+        })),
+      );
+      setSingleSelectedObject(newObject.id);
+      setWorkMode('object');
+      releaseScreenModifiers();
+      setSelectedComponentIds(new Set());
+      setHasUnsavedChanges(true);
+      setMeshRevision((revision) => revision + 1);
+      showToast(`${finalName} añadido al proyecto`);
+      return newObject.id;
+    },
+    [
+      activeObjects,
+      activeScene.activeCollectionId,
+      makeSnapshot,
+      markTimelapseOp,
+      projectMaterials,
+      pushHistory,
+      releaseScreenModifiers,
+      setSingleSelectedObject,
+      showToast,
+    ],
+  );
+
+  const updateGeneratedMesh = useCallback(
+    (
+      objectId: string,
+      serializedMesh: SerializedEditableMesh,
+      objectName: string,
+    ): boolean => {
+      const mesh = EditableMesh.fromJSON(serializedMesh);
+      if (mesh.vertices.length < 3 || mesh.faces.length === 0) {
+        showToast('La geometría generada no contiene caras válidas');
+        return false;
+      }
+      const target = activeObjects.find((object) => object.id === objectId);
+      if (!target || target.geometryOrigin !== 'loopa_code') {
+        showToast('El objeto LOOPA CODE ya no está disponible en este proyecto');
+        return false;
+      }
+
+      pushHistory(makeSnapshot());
+      const baseName = objectName.trim() || 'Geometría LOOPA CODE';
+      const existingCount = activeObjects.filter(
+        (object) =>
+          object.id !== objectId && object.name.startsWith(baseName),
+      ).length;
+      const finalName =
+        existingCount === 0 ? baseName : `${baseName} ${existingCount + 1}`;
+      const updatedMesh = mesh.toJSON();
+      markTimelapseOp('update_generated_mesh', `Actualizar ${finalName}`);
+      setProject((projectData) =>
+        updateActiveScene(projectData, (scene) => ({
+          ...scene,
+          objects: scene.objects.map((object) =>
+            object.id === objectId
+              ? {
+                  ...object,
+                  name: finalName,
+                  mesh: updatedMesh,
+                  multires: undefined,
+                  geometryVersion: (object.geometryVersion ?? 1) + 1,
+                  objectVersion: (object.objectVersion ?? 1) + 1,
+                }
+              : object,
+          ),
+        })),
+      );
+      setHasUnsavedChanges(true);
+      setMeshRevision((revision) => revision + 1);
+      showToast(`${finalName} actualizado`);
+      return true;
+    },
+    [
+      activeObjects,
+      makeSnapshot,
+      markTimelapseOp,
+      pushHistory,
+      setProject,
+      showToast,
+    ],
+  );
+
+  const deleteGeneratedMesh = useCallback(
+    (objectId: string): boolean => {
+      const target = activeObjects.find((object) => object.id === objectId);
+      if (!target || target.geometryOrigin !== 'loopa_code') {
+        showToast('El objeto LOOPA CODE ya no está disponible en este proyecto');
+        return false;
+      }
+
+      pushHistory(makeSnapshot());
+      markTimelapseOp('delete_generated_mesh', `Eliminar ${target.name}`);
+      setProject((projectData) =>
+        updateActiveScene(projectData, (scene) => ({
+          ...scene,
+          objects: scene.objects.filter((object) => object.id !== objectId),
+        })),
+      );
+      if (selectedObjectId === objectId) {
+        setSingleSelectedObject(
+          activeObjects.find((object) => object.id !== objectId)?.id ?? null,
+        );
+        setSelectedComponentIds(new Set());
+      }
+      setHasUnsavedChanges(true);
+      setMeshRevision((revision) => revision + 1);
+      showToast(`${target.name} eliminado del proyecto`);
+      return true;
+    },
+    [
+      activeObjects,
+      makeSnapshot,
+      markTimelapseOp,
+      pushHistory,
+      setProject,
+      setSelectedComponentIds,
+      setSingleSelectedObject,
+      showToast,
+      selectedObjectId,
+    ],
+  );
+
   const importModelAsNewProject = useCallback(
     async (
       modelProject: ProjectData,
@@ -9768,6 +9945,9 @@ export function useModelerStore() {
     moveObjectToCollection,
     importObjParts,
     importStlResult,
+    addGeneratedMesh,
+    updateGeneratedMesh,
+    deleteGeneratedMesh,
     importModelAsNewProject,
     materials: projectMaterials,
     createMaterial,

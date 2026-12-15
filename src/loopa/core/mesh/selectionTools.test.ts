@@ -149,6 +149,180 @@ describe('selection mesh tools', () => {
     }
   });
 
+  it('spaces the circular boundary evenly on a tilted plane', () => {
+    const mesh = new EditableMesh();
+    const angles = [-2.7, -1.8, -0.5, 0.3, 1.4, 2.5];
+    const radii = [1.4, 2, 1.1, 1.8, 1.3, 2.2];
+    const vertices = angles.map((angle, index) => {
+      const localX = Math.cos(angle) * radii[index];
+      const localY = Math.sin(angle) * radii[index];
+      return mesh.addVertex(
+        localY / Math.SQRT2,
+        localX,
+        localY / Math.SQRT2,
+      );
+    });
+    const face = mesh.addFace(vertices.map((vertex) => vertex.id));
+    if (!face) throw new Error('Failed to create a tilted Ngon');
+
+    const result = applySelectionTool(mesh, 'face', new Set([face.id]), 'circle');
+
+    expect(result.error).toBeUndefined();
+    const edgeLengths = face.vertexIds.map((vertexId, index) => {
+      const start = mesh.getVertex(vertexId)!.position;
+      const end = mesh.getVertex(
+        face.vertexIds[(index + 1) % face.vertexIds.length],
+      )!.position;
+      return Math.hypot(
+        end[0] - start[0],
+        end[1] - start[1],
+        end[2] - start[2],
+      );
+    });
+    expect(Math.max(...edgeLengths) - Math.min(...edgeLengths)).toBeLessThan(
+      1e-8,
+    );
+  });
+
+  it('keeps concave face and edge loops ordered without crossing edges', () => {
+    const mesh = new EditableMesh();
+    const vertices = [
+      [-2, -2, 0],
+      [2, -2, 0],
+      [2, 2, 0],
+      [0.5, 0.2, 0],
+      [-2, 2, 0],
+    ].map((point) => mesh.addVertex(...(point as [number, number, number])));
+    const face = mesh.addFace(vertices.map((vertex) => vertex.id));
+    if (!face) throw new Error('Failed to create a concave face');
+
+    for (const mode of ['face', 'edge'] as const) {
+      const testMesh = mesh.clone();
+      const selectedIds =
+        mode === 'face'
+          ? new Set([face.id])
+          : new Set(testMesh.edges.map((edge) => edge.id));
+      const result = applySelectionTool(
+        testMesh,
+        mode,
+        selectedIds,
+        'circle',
+      );
+
+      expect(result.error).toBeUndefined();
+      const positions = face.vertexIds.map(
+        (id) => testMesh.getVertex(id)!.position,
+      );
+      const edgeLengths = positions.map((start, index) => {
+        const end = positions[(index + 1) % positions.length];
+        return Math.hypot(end[0] - start[0], end[1] - start[1]);
+      });
+      expect(Math.max(...edgeLengths) - Math.min(...edgeLengths)).toBeLessThan(
+        1e-8,
+      );
+
+      const orient = (
+        a: number[],
+        b: number[],
+        c: number[],
+      ) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      for (let first = 0; first < positions.length; first++) {
+        const firstNext = (first + 1) % positions.length;
+        for (let second = first + 1; second < positions.length; second++) {
+          const secondNext = (second + 1) % positions.length;
+          if (
+            first === second ||
+            firstNext === second ||
+            secondNext === first
+          ) {
+            continue;
+          }
+          const a = positions[first];
+          const b = positions[firstNext];
+          const c = positions[second];
+          const d = positions[secondNext];
+          expect(
+            orient(a, b, c) * orient(a, b, d) < 0 &&
+              orient(c, d, a) * orient(c, d, b) < 0,
+          ).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('keeps inner face loops smaller and centered inside the circular boundary', () => {
+    const mesh = new EditableMesh();
+    const outerPoints = [
+      [-2, -2, 0],
+      [2, -2, 0],
+      [2, 2, 0],
+      [-2, 2, 0],
+    ] as [number, number, number][];
+    const innerPoints = [
+      [-1, -1, 0],
+      [1, -1, 0],
+      [1, 1, 0],
+      [-1, 1, 0],
+    ] as [number, number, number][];
+    const outer = outerPoints.map((point) => mesh.addVertex(...point));
+    const inner = innerPoints.map((point) => mesh.addVertex(...point));
+    const unselectedVertex = mesh.addVertex(8, 0, 0);
+    const faces = [
+      ...outer.map((vertex, index) =>
+        mesh.addFace([
+          vertex.id,
+          outer[(index + 1) % outer.length].id,
+          inner[(index + 1) % inner.length].id,
+          inner[index].id,
+        ]),
+      ),
+      mesh.addFace(inner.map((vertex) => vertex.id)),
+    ];
+    if (faces.some((face) => !face)) {
+      throw new Error('Failed to create the selected face region');
+    }
+    const vertexCount = mesh.vertices.length;
+    const edgeCount = mesh.edges.length;
+    const faceCount = mesh.faces.length;
+
+    const result = applySelectionTool(
+      mesh,
+      'face',
+      new Set(faces.map((face) => face!.id)),
+      'circle',
+    );
+
+    expect(result.error).toBeUndefined();
+    const outerRadii = outer.map((vertex) =>
+      Math.hypot(...mesh.getVertex(vertex.id)!.position),
+    );
+    const innerPositions = inner.map(
+      (vertex) => mesh.getVertex(vertex.id)!.position,
+    );
+    const innerRadii = innerPositions.map((position) => Math.hypot(...position));
+    const outerRadius = outerRadii.reduce((sum, value) => sum + value, 0) /
+      outerRadii.length;
+    const innerCenter: [number, number, number] = [0, 0, 0];
+    for (const position of innerPositions) {
+      innerCenter[0] += position[0] / innerPositions.length;
+      innerCenter[1] += position[1] / innerPositions.length;
+      innerCenter[2] += position[2] / innerPositions.length;
+    }
+
+    expect(Math.max(...outerRadii) - Math.min(...outerRadii)).toBeLessThan(
+      1e-8,
+    );
+    expect(Math.max(...innerRadii)).toBeLessThan(outerRadius);
+    expect(innerPositions).toEqual(innerPoints);
+    expect(innerCenter.every((coordinate) => Math.abs(coordinate) < 1e-8)).toBe(
+      true,
+    );
+    expect(unselectedVertex.position).toEqual([8, 0, 0]);
+    expect(mesh.vertices).toHaveLength(vertexCount);
+    expect(mesh.edges).toHaveLength(edgeCount);
+    expect(mesh.faces).toHaveLength(faceCount);
+  });
+
   it('flattens selected vertices to their best-fit plane', () => {
     const { mesh, face } = createQuad([
       [0, 0, 0],

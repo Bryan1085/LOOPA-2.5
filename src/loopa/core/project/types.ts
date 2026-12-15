@@ -231,6 +231,7 @@ export interface SerializedMultiresData {
 
 export type GeometryOriginType =
   | 'original'
+  | 'loopa_code'
   | 'object_info_linked'
   | 'procedural'
   | 'procedural_instance';
