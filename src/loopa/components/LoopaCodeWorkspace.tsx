@@ -7,6 +7,7 @@ import {
   FileCode2,
   Eye,
   MessageSquare,
+  Play,
   Plus,
   Rotate3d,
   Send,
@@ -36,7 +37,14 @@ import {
   type LocalGeometryDesign,
 } from '../core/code/localGeometryGenerator';
 import { parseLoopaCodeModel } from '../core/code/codeTransfer';
+import { evaluateLoopaCode } from '../core/code/codeSandbox';
+import type {
+  CodeEditorLanguage,
+  CodeGeneratedPart,
+} from '../core/code/codeGeometryTypes';
 import type { SerializedEditableMesh } from '../core/mesh/EditableMesh';
+import { EditableMesh } from '../core/mesh/EditableMesh';
+import { applyObjectTransformToMesh } from '../core/mesh/operations';
 import { SculptDualViewportSplit } from './SculptDualViewportSplit';
 import { CustomNodePreview3D } from './CustomNodePreview3D';
 
@@ -70,6 +78,36 @@ interface SourceFile {
   name: string;
   language: string;
   text: string;
+}
+
+function mergeCodeGeneratedParts(
+  parts: CodeGeneratedPart[],
+): SerializedEditableMesh | null {
+  if (parts.length === 0) return null;
+
+  const merged = new EditableMesh();
+  for (const part of parts) {
+    const transformed = applyObjectTransformToMesh(
+      EditableMesh.fromJSON(part.mesh),
+      part.transform,
+    );
+    const vertexIds = new Map<string, string>();
+    for (const vertex of transformed.vertices) {
+      const nextVertex = merged.addVertex(
+        vertex.position[0],
+        vertex.position[1],
+        vertex.position[2],
+      );
+      vertexIds.set(vertex.id, nextVertex.id);
+    }
+    for (const face of transformed.faces) {
+      merged.addFace(
+        face.vertexIds.map((id) => vertexIds.get(id) ?? id),
+        face.materialId,
+      );
+    }
+  }
+  return merged.vertices.length > 0 ? merged.toJSON() : null;
 }
 
 interface LoopaCodeWorkspaceProps {
@@ -106,6 +144,7 @@ function getLanguage(fileName: string): string {
     yaml: 'YAML',
     yml: 'YAML',
   };
+
   return labels[extension] ?? (extension ? extension.toUpperCase() : 'Texto');
 }
 
@@ -145,7 +184,13 @@ export function LoopaCodeWorkspace({
   const [sourceFile, setSourceFile] = useState<SourceFile | null>(null);
   const [memory, setMemory] = useState<CodeMemoryEntry[]>([]);
   const [generated, setGenerated] = useState<LocalGeometryDesign | null>(null);
+  const [sourcePreviewMesh, setSourcePreviewMesh] =
+    useState<SerializedEditableMesh | null>(null);
+  const [sourcePreviewName, setSourcePreviewName] = useState<string | null>(
+    null,
+  );
   const [isViewerOpen, setIsViewerOpen] = useState(false);
+  const [isSourceRunning, setIsSourceRunning] = useState(false);
   const [showGeneratedCode, setShowGeneratedCode] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -213,15 +258,66 @@ export function LoopaCodeWorkspace({
     try {
       const text = await file.text();
       setSourceFile({ name: file.name, language: getLanguage(file.name), text });
+      setSourcePreviewMesh(null);
+      setSourcePreviewName(null);
       setShowGeneratedCode(false);
       setError(null);
-      setNotice(`Archivo ${file.name} abierto en modo de solo lectura.`);
+      setNotice(`Archivo ${file.name} abierto.`);
     } catch (fileError) {
       setError(
         fileError instanceof Error
           ? fileError.message
           : 'No se pudo leer el archivo de código.',
       );
+    }
+  };
+
+  const handlePlaySourceFile = async () => {
+    if (!sourceFile || isSourceRunning) return;
+
+    const extension = sourceFile.name.split('.').pop()?.toLowerCase() ?? '';
+    const language: CodeEditorLanguage | null =
+      extension === 'json'
+        ? 'json'
+        : extension === 'js'
+          ? 'javascript'
+          : null;
+    if (!language) {
+      setError(
+        'Solo se pueden reproducir archivos JSON o JavaScript de LOOPA CODE.',
+      );
+      return;
+    }
+
+    setIsSourceRunning(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const evaluation = await evaluateLoopaCode(language, sourceFile.text);
+      if (!evaluation.ok || evaluation.parts.length === 0) {
+        throw new Error(
+          evaluation.errors.join(' ') ||
+            'El archivo no produjo geometría LOOPA CODE.',
+        );
+      }
+      const mesh = mergeCodeGeneratedParts(evaluation.parts);
+      if (!mesh) {
+        throw new Error('El archivo no produjo una malla visible.');
+      }
+      setSourcePreviewMesh(mesh);
+      setSourcePreviewName(evaluation.title);
+      setIsViewerOpen(true);
+      setNotice(
+        `Archivo ${sourceFile.name} reproducido: ${evaluation.stats.partCount} pieza(s).`,
+      );
+    } catch (playError) {
+      setError(
+        playError instanceof Error
+          ? playError.message
+          : 'No se pudo reproducir el archivo.',
+      );
+    } finally {
+      setIsSourceRunning(false);
     }
   };
 
@@ -515,7 +611,8 @@ export function LoopaCodeWorkspace({
                 <div className="min-w-0">
                   <h2 className="flex items-center gap-2 text-xs font-bold">
                     <Eye className="h-4 w-4 text-cyan-300" />
-                    Visor 3D · {generated?.name ?? 'sin geometría'}
+                    Visor 3D ·{' '}
+                    {generated?.name ?? sourcePreviewName ?? 'sin geometría'}
                   </h2>
                   <p className="mt-1 text-[10px] text-slate-500">
                     Arrastra para orbitar · rueda para acercar
@@ -534,9 +631,9 @@ export function LoopaCodeWorkspace({
                 )}
               </div>
               <div className="min-h-0 flex-1">
-                {generated ? (
+                {generated || sourcePreviewMesh ? (
                   <CustomNodePreview3D
-                    mesh={generated.mesh}
+                    mesh={generated?.mesh ?? sourcePreviewMesh}
                     className="h-full min-h-[260px]"
                     emptyLabel="La generación local no produjo una malla visible."
                   />
@@ -613,7 +710,9 @@ export function LoopaCodeWorkspace({
                     <FileCode2 className="h-3.5 w-3.5 text-cyan-300" />
                     Lector de código
                   </h2>
-                  <span className="text-[9px] text-slate-500">solo lectura</span>
+                  <span className="text-[9px] text-slate-500">
+                    JSON/JS ejecutables
+                  </span>
                 </div>
                 <button
                   type="button"
@@ -628,14 +727,27 @@ export function LoopaCodeWorkspace({
                     <p className="truncate text-[10px] text-cyan-100">
                       {sourceFile.name} · {sourceFile.language}
                     </p>
-                    <pre className="mt-1 max-h-24 overflow-auto rounded bg-[#080a0e] p-2 font-mono text-[9px] text-slate-400">
-                      {sourceFile.text}
-                    </pre>
+                    <div className="mt-1 flex items-start gap-2">
+                      <pre className="max-h-24 min-w-0 flex-1 overflow-auto rounded bg-[#080a0e] p-2 font-mono text-[9px] text-slate-400">
+                        {sourceFile.text}
+                      </pre>
+                      <button
+                        type="button"
+                        onClick={() => void handlePlaySourceFile()}
+                        disabled={isSourceRunning}
+                        className="flex h-8 shrink-0 items-center gap-1 rounded-lg bg-cyan-500 px-2.5 text-[10px] font-bold text-slate-950 hover:bg-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
+                        aria-label="Reproducir archivo"
+                        title="Reproducir JSON o JavaScript de LOOPA CODE"
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        <span>{isSourceRunning ? 'Ejecutando' : 'Reproducir'}</span>
+                      </button>
+                    </div>
                   </div>
                 )}
                 <p className="mt-2 text-[9px] leading-relaxed text-slate-500">
-                  JSON, Python, Java, JS, TS, C/C++, C#, SQL y texto · máximo 2 MB.
-                  No se ejecutan ni se envían.
+                  JSON y JavaScript de LOOPA CODE se pueden reproducir. Otros
+                  formatos solo se leen; nunca se envían al servidor.
                 </p>
                 <details className="mt-2">
                   <summary className="cursor-pointer text-[10px] font-semibold text-cyan-200">
@@ -812,6 +924,15 @@ export function LoopaCodeWorkspace({
                     }
                     className="max-h-40 min-h-12 min-w-0 flex-1 resize-y bg-transparent p-2 text-xs leading-relaxed text-white outline-none placeholder:text-slate-600"
                     aria-label="Descripción del diseño"
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === 'Enter' &&
+                        !event.nativeEvent.isComposing
+                      ) {
+                        event.preventDefault();
+                        event.currentTarget.form?.requestSubmit();
+                      }
+                    }}
                   />
                   <button
                     type="submit"

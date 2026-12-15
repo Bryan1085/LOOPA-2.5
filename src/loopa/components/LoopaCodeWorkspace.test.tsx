@@ -5,6 +5,7 @@ import * as assistantClient from '../core/nodes/customNodeAssistantClient';
 import { loadCodeMemory } from '../core/code/codeMemory';
 import { generateLocalGeometry } from '../core/code/localGeometryGenerator';
 import { serializeLoopaCodeModel } from '../core/code/codeTransfer';
+import { getDefaultTemplateForLanguage } from '../core/code/codeTemplates';
 
 vi.mock('./CustomNodePreview3D', () => ({
   CustomNodePreview3D: () => <div data-testid="custom-node-preview-3d" />,
@@ -48,7 +49,60 @@ describe('LOOPA CODE workspace', () => {
 
     expect(await screen.findByText(/ejemplo.py · Python/)).toBeTruthy();
     expect(screen.getByText('print("hola")')).toBeTruthy();
-    expect(screen.getByText(/No se ejecutan ni se envían/)).toBeTruthy();
+    expect(screen.getByText(/Otros formatos solo se leen/)).toBeTruthy();
+  });
+
+  it('reproduces uploaded LOOPA JSON with the play button', async () => {
+    const { container } = render(
+      <LoopaCodeWorkspace
+        projectId="project-source-play"
+        projectName="Proyecto"
+        onClose={vi.fn()}
+        onAddGeneratedGeometry={vi.fn(() => 'object-source')}
+        onUpdateGeneratedGeometry={vi.fn(() => true)}
+        onDeleteGeneratedGeometry={vi.fn(() => true)}
+      />,
+    );
+    const fileInput = container.querySelector('input[type="file"]');
+    expect(fileInput).toBeTruthy();
+
+    fireEvent.change(fileInput!, {
+      target: {
+        files: [
+          new File(
+            [getDefaultTemplateForLanguage('json').code],
+            'mesa.json',
+            { type: 'application/json' },
+          ),
+        ],
+      },
+    });
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Reproducir archivo' }),
+    );
+
+    expect(await screen.findByText(/Visor 3D · Mesa Arquitectónica/)).toBeTruthy();
+    expect(screen.getByTestId('custom-node-preview-3d')).toBeTruthy();
+  });
+
+  it('sends the chat prompt when Enter is pressed', async () => {
+    render(
+      <LoopaCodeWorkspace
+        projectId="project-enter-send"
+        projectName="Proyecto"
+        onClose={vi.fn()}
+        onAddGeneratedGeometry={vi.fn(() => 'object-enter')}
+        onUpdateGeneratedGeometry={vi.fn(() => true)}
+        onDeleteGeneratedGeometry={vi.fn(() => true)}
+      />,
+    );
+
+    const prompt = screen.getByRole('textbox', { name: 'Descripción del diseño' });
+    fireEvent.change(prompt, { target: { value: 'Crea un cubo' } });
+    fireEvent.keyDown(prompt, { key: 'Enter', code: 'Enter' });
+
+    expect(await screen.findByText(/Cubo ·/)).toBeTruthy();
   });
 
   it('opens the local 3D viewer without calling Gemini and remembers accepted designs', async () => {
