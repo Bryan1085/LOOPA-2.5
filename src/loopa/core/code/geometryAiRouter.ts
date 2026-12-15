@@ -7,9 +7,9 @@ import express from 'express';
 import { GoogleGenAI, Type } from '@google/genai';
 import type { CodeEditorLanguage } from './codeGeometryTypes.ts';
 import { evaluateLoopaCode } from './codeSandbox.ts';
+import { getGeminiModelName } from './geminiModelConfig.ts';
 
-const GEMINI_GEOMETRY_MODEL =
-  process.env.LOOPA_CODE_GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+const GEMINI_GEOMETRY_MODEL = getGeminiModelName();
 
 const SYSTEM_INSTRUCTION = `Eres LOOPA Geometry Architect, un generador experto de modelos y geometría 3D reales en LOOPA Code a partir de descripciones en lenguaje natural.
 
@@ -72,8 +72,25 @@ FORMATOS QUE PUEDES GENERAR (campo \`format\`):
 REGLAS DE CALIDAD:
 - Crea modelos detallados y bien proporcionados con varias partes con colores hexadecimales coherentes y nombres claros en español.
 - Mantén la densidad poligonal segura (máximo 45,000 vértices y 64 objetos).
-- Si se solicita modificar código existente (\`currentCode\`), conserva el espíritu previo aplicando los cambios solicitados.
-- Responde en el campo \`summary\` con una explicación breve en español de la geometría creada.`;
+- Si se solicita modificar código existente (\`currentCode\`), conserva el diseño previo y aplica los cambios solicitados de acuerdo con el historial.
+- Responde en el campo \`summary\` como un mensaje breve y natural en español, explicando qué modelo creaste y cómo seguir ajustándolo.`;
+
+type GeometryChatMessage = {
+  role: 'user' | 'assistant';
+  text: string;
+};
+
+function isGeometryChatMessage(value: unknown): value is GeometryChatMessage {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    'role' in value &&
+    'text' in value &&
+    (value.role === 'user' || value.role === 'assistant') &&
+    typeof value.text === 'string'
+  );
+}
 
 export function createGeometryAiRouter(aiClient?: GoogleGenAI) {
   const router = express.Router();
@@ -122,7 +139,15 @@ export function createGeometryAiRouter(aiClient?: GoogleGenAI) {
         : '';
     const currentLanguage: CodeEditorLanguage =
       body.currentLanguage === 'javascript' ? 'javascript' : 'json';
-    const chatHistory = Array.isArray(body?.chatHistory) ? body.chatHistory : [];
+    const chatHistory = Array.isArray(body.chatHistory)
+      ? body.chatHistory
+          .slice(-6)
+          .filter(isGeometryChatMessage)
+          .map(
+            (message) =>
+              `${message.role === 'user' ? 'Usuario' : 'Asistente'}: ${message.text.slice(0, 2000)}`,
+          )
+      : [];
 
     const ai =
       aiClient ??
@@ -142,10 +167,7 @@ export function createGeometryAiRouter(aiClient?: GoogleGenAI) {
           ? 'FORMATO OBLIGATORIO DE SALIDA: "javascript" (devuelve un script con function build(loopa) en el campo code).'
           : 'FORMATO SUGERIDO: elige "json" para ensamblajes/arquitectura/objetos o "javascript" si requiere bucles/geometría paramétrica.';
 
-    const historyLines = chatHistory
-      .slice(-6)
-      .map((m: any) => `${m?.role === 'user' ? 'Usuario' : 'Asistente'}: ${String(m?.text || '')}`)
-      .join('\n');
+    const historyLines = chatHistory.join('\n');
 
     const userMessage = [
       formatInstruction,

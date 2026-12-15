@@ -10,6 +10,7 @@ import { createNodeAssistantRouter } from './src/loopa/core/nodes/assistantRoute
 import { createGeometryAiRouter } from './src/loopa/core/code/geometryAiRouter.ts';
 import { createCodeGenerationRouter } from './src/loopa/core/code/codeGenerationRouter.ts';
 import { createGeminiCodeGenerationAdapter } from './src/loopa/core/code/geminiCodeGenerationAdapter.ts';
+import { getGeminiModelName } from './src/loopa/core/code/geminiModelConfig.ts';
 
 function getAiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -45,9 +46,7 @@ export async function createLoopaServer(): Promise<ReturnType<typeof createHttpS
   const projectSync = createProjectSyncServer({
     createCompanionPairing: companionBridge.createPairingForSession,
   });
-  const isPublicDeployment =
-    process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
-  const codeAi = isPublicDeployment ? null : getAiClient();
+  const codeAi = getAiClient();
   await Promise.all([companionBridge.ready, projectSync.ready]);
   app.use('/api/companion', companionBridge.router);
   app.use('/api/project-sync', projectSync.router);
@@ -75,13 +74,51 @@ export async function createLoopaServer(): Promise<ReturnType<typeof createHttpS
         return;
       }
 
-      const { prompt, projectContext } = req.body;
-      const systemInstruction = `You are LOOPA AI Advisor, an expert assistant inside LOOPA 3D modeling ecosystem (Modeler, Sculpt, Materials, UVs). Your goal is to guide the user on the best tool, workflow, modifier (Mirror, Solidify, Bevel, Subdivision, Boolean, Multires), or shader option to achieve their creative purpose. Be concise, practical, and specific to the LOOPA UI and features. Respond in Spanish.`;
+      const body = req.body as {
+        prompt?: unknown;
+        projectContext?: unknown;
+        chatHistory?: unknown;
+      };
+      const prompt =
+        typeof body.prompt === 'string' ? body.prompt.trim() : '';
+      if (!prompt || prompt.length > 4000) {
+        res.status(400).json({
+          error: 'Escribe un mensaje de hasta 4000 caracteres.',
+        });
+        return;
+      }
 
-      const userMessage = `Contexto del proyecto actual:\n${JSON.stringify(projectContext, null, 2)}\n\nPregunta/Propósito del usuario:\n${prompt}`;
+      const chatHistory = Array.isArray(body.chatHistory)
+        ? body.chatHistory
+            .slice(-8)
+            .filter(
+              (message): message is { role: string; text: string } =>
+                message !== null &&
+                typeof message === 'object' &&
+                'role' in message &&
+                'text' in message &&
+                (message.role === 'user' || message.role === 'assistant') &&
+                typeof message.text === 'string',
+            )
+            .map(
+              (message) =>
+                `${message.role === 'user' ? 'Usuario' : 'Asistente'}: ${message.text.slice(0, 2000)}`,
+            )
+        : [];
+      const systemInstruction = `You are LOOPA AI Advisor, an expert assistant inside LOOPA 3D modeling ecosystem (Modeler, Sculpt, Materials, UVs). Your goal is to guide the user on the best tool, workflow, modifier (Mirror, Solidify, Bevel, Subdivision, Boolean, Multires), or shader option to achieve their creative purpose. Be concise, practical, and specific to the LOOPA UI and features. Remember the previous conversation and respond in Spanish.`;
+
+      const userMessage = [
+        `Contexto del proyecto actual:\n${JSON.stringify(body.projectContext ?? {}, null, 2)}`,
+        chatHistory.length
+          ? `Conversación anterior:\n${chatHistory.join('\n')}`
+          : '',
+        `Mensaje actual del usuario:\n${prompt}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
 
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: getGeminiModelName(),
         contents: userMessage,
         config: {
           systemInstruction,

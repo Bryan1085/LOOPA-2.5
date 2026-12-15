@@ -38,7 +38,10 @@ import { SculptQuickSlidersBar } from './components/SculptQuickSlidersBar';
 import { SettingsModal, SettingsTabId } from './components/SettingsModal';
 import { TimelapseModal } from './components/TimelapseModal';
 import { SceneStatsInfo, TopBar, WorkspaceId } from './components/TopBar';
-import { LoopaAiAdvisorModal } from './components/LoopaAiAdvisorModal';
+import {
+  LoopaAiAdvisorModal,
+  type AdvisorModalTab,
+} from './components/LoopaAiAdvisorModal';
 import { LoopaCodeWorkspace } from './components/LoopaCodeWorkspace';
 import { TutorialFloatingHud } from './components/academy/TutorialFloatingHud';
 import { TutorialSpotlightOverlay } from './components/academy/TutorialSpotlightOverlay';
@@ -239,6 +242,8 @@ export default function App() {
   const [settingsModalTab, setSettingsModalTab] =
     useState<SettingsTabId | null>(null);
   const [aiAdvisorOpen, setAiAdvisorOpen] = useState(false);
+  const [aiAdvisorInitialTab, setAiAdvisorInitialTab] =
+    useState<AdvisorModalTab>('geometry');
   const [codeWorkspaceOpen, setCodeWorkspaceOpen] = useState(false);
   const [academyProgress, setAcademyProgress] = useState<AcademyProgressState>(() =>
     loadAcademyProgress(),
@@ -3370,7 +3375,10 @@ export default function App() {
           onOpenApp={(appId) => {
             void handleShareWithEcosystem(appId);
           }}
-          onOpenAiAdvisor={() => setAiAdvisorOpen(true)}
+          onOpenAiAdvisor={() => {
+            setAiAdvisorInitialTab('geometry');
+            setAiAdvisorOpen(true);
+          }}
           connectedCompanionCount={companionBridge.connectedDevicesCount}
           onSyncProject={() => setProjectSyncMode('host')}
           onOpenConnectedDevices={handleOpenConnectedDevices}
@@ -4545,6 +4553,7 @@ export default function App() {
         workMode={store.workMode}
         activeAppId={activeAppId}
         sceneObjects={store.renderedObjects}
+        initialTab={aiAdvisorInitialTab}
         academyProgress={academyProgress}
         activeTutorialId={activeTutorialId}
         onStartTutorial={handleStartTutorial}
@@ -4591,6 +4600,7 @@ export default function App() {
             onOpenAcademyLibrary={() => {
               setTutorialCompletedScreen(false);
               setActiveTutorialId(null);
+              setAiAdvisorInitialTab('academy');
               setAiAdvisorOpen(true);
             }}
           />

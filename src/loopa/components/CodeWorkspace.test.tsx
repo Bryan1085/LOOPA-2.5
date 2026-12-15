@@ -104,15 +104,24 @@ describe('LOOPA Code UI & AI Natural Language Geometry Generator', () => {
 
     const input = screen.getByTestId('advisor-geometry-input');
     fireEvent.change(input, { target: { value: 'Un podio con columna azul' } });
-    fireEvent.click(screen.getByTestId('advisor-geometry-submit'));
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', isComposing: false });
 
     await waitFor(() => {
       expect(screen.getByTestId('advisor-geometry-result')).toBeInTheDocument();
     });
+    expect(screen.getByTestId('geometry-chat-user')).toHaveTextContent(
+      'Un podio con columna azul',
+    );
+    expect(screen.getByTestId('geometry-chat-assistant')).toHaveTextContent(
+      'Podio con base rectangular y columna cilíndrica.',
+    );
     expect(fetchSpy).toHaveBeenCalledWith(
       '/api/ai/generate-geometry',
       expect.objectContaining({ method: 'POST' }),
     );
+    expect(
+      JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).chatHistory,
+    ).toEqual([]);
 
     fireEvent.click(screen.getByTestId('advisor-open-in-code-btn'));
     expect(onOpenInLoopaCode).toHaveBeenCalledWith('json', generatedJson);
@@ -120,5 +129,76 @@ describe('LOOPA Code UI & AI Natural Language Geometry Generator', () => {
     fireEvent.click(screen.getByTestId('advisor-commit-geometry-btn'));
     expect(onCommitGeneratedGeometry).toHaveBeenCalledTimes(1);
     expect(onCommitGeneratedGeometry.mock.calls[0][0].parts.length).toBe(2);
+  });
+
+  it('sends advisor messages with Enter and keeps prior turns in the chat request', async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ advice: 'Usa el modificador Espejo.' }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ advice: 'Actívalo en el eje X para modelar ambos lados.' }),
+      } as Response);
+
+    render(
+      <LoopaAiAdvisorModal
+        isOpen
+        onClose={vi.fn()}
+        selectedObject={null}
+        workMode="object"
+        activeAppId="modeler"
+        sceneObjects={[]}
+        initialTab="advisor"
+      />,
+    );
+
+    const input = screen.getByRole('textbox', {
+      name: 'Escribe un mensaje para LOOPA AI',
+    });
+    fireEvent.change(input, { target: { value: '¿Cómo hago simétrica una pieza?' } });
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', isComposing: false });
+
+    await screen.findByText('Usa el modificador Espejo.');
+    fireEvent.change(input, { target: { value: '¿En qué eje?' } });
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', isComposing: false });
+
+    await screen.findByText('Actívalo en el eje X para modelar ambos lados.');
+    const secondRequest = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body));
+    expect(secondRequest.chatHistory).toEqual([
+      { role: 'user', text: '¿Cómo hago simétrica una pieza?' },
+      { role: 'assistant', text: 'Usa el modificador Espejo.' },
+    ]);
+  });
+
+  it('shows online advisor failures instead of presenting offline guidance as an AI reply', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: false,
+      json: async () => ({ error: 'GEMINI_API_KEY no está configurada.' }),
+    } as Response);
+
+    render(
+      <LoopaAiAdvisorModal
+        isOpen
+        onClose={vi.fn()}
+        selectedObject={null}
+        workMode="object"
+        activeAppId="modeler"
+        sceneObjects={[]}
+        initialTab="advisor"
+      />,
+    );
+
+    const input = screen.getByRole('textbox', {
+      name: 'Escribe un mensaje para LOOPA AI',
+    });
+    fireEvent.change(input, { target: { value: '¿Cómo activo el espejo?' } });
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', isComposing: false });
+
+    expect(await screen.findByTestId('advisor-chat-assistant')).toHaveTextContent(
+      'No se pudo obtener respuesta de la IA: GEMINI_API_KEY no está configurada.',
+    );
   });
 });

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   Box,
@@ -31,6 +31,26 @@ import { SceneObjectData, WorkMode } from '../core/project/types';
 
 export type AdvisorModalTab = 'academy' | 'advisor' | 'geometry';
 
+type AdvisorChatMessage = {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  isError?: boolean;
+};
+
+function createAdvisorMessage(
+  role: AdvisorChatMessage['role'],
+  text: string,
+  isError = false,
+): AdvisorChatMessage {
+  return {
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    role,
+    text,
+    ...(isError ? { isError: true } : {}),
+  };
+}
+
 interface LoopaAiAdvisorModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -53,7 +73,7 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
   workMode,
   activeAppId,
   sceneObjects,
-  initialTab = 'academy',
+  initialTab = 'geometry',
   academyProgress,
   activeTutorialId = null,
   onStartTutorial,
@@ -71,15 +91,14 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
 
   const [prompt, setPrompt] = useState('');
   const [loading, setLoading] = useState(false);
-  const [advice, setAdvice] = useState<string | null>(null);
-  const [adviceNote, setAdviceNote] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [advisorMessages, setAdvisorMessages] = useState<AdvisorChatMessage[]>([]);
+  const advisorMessagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Natural language 3D geometry generator state
   const [geoPrompt, setGeoPrompt] = useState('');
   const [geoFormatPref, setGeoFormatPref] = useState<'auto' | CodeEditorLanguage>('auto');
   const [geoLoading, setGeoLoading] = useState(false);
-  const [geoError, setGeoError] = useState<string | null>(null);
+  const [geometryMessages, setGeometryMessages] = useState<AdvisorChatMessage[]>([]);
+  const geometryMessagesEndRef = useRef<HTMLDivElement>(null);
   const [geoResult, setGeoResult] = useState<{
     title: string;
     summary: string;
@@ -110,6 +129,14 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
     ? getTutorialById(resumableSession.tutorialId)
     : undefined;
 
+  useEffect(() => {
+    const messagesEnd =
+      tab === 'geometry'
+        ? geometryMessagesEndRef.current
+        : advisorMessagesEndRef.current;
+    messagesEnd?.scrollIntoView?.({ behavior: 'smooth' });
+  }, [advisorMessages.length, geometryMessages.length, loading, geoLoading, tab]);
+
   if (!isOpen) return null;
 
   const quickPrompts = [
@@ -127,24 +154,35 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
   ];
 
   const handleAsk = async (questionText?: string) => {
-    const query = questionText || prompt;
-    if (!query.trim()) return;
+    const query = (questionText ?? prompt).trim();
+    if (!query || loading) return;
 
+    const chatHistory = advisorMessages.slice(-8).map(({ role, text }) => ({
+      role,
+      text,
+    }));
+    setAdvisorMessages((messages) => [
+      ...messages,
+      createAdvisorMessage('user', query),
+    ]);
+    setPrompt('');
     setLoading(true);
-    setError(null);
-    setAdvice(null);
-    setAdviceNote(null);
 
     try {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        setAdvice(
+        const answer =
           answerTutorialQuestionOffline(query, {
             selectedObject,
             workMode,
             sceneObjects,
-          }),
-        );
-        setAdviceNote('Modo sin conexión — respuesta de la guía local de LOOPA');
+          });
+        setAdvisorMessages((messages) => [
+          ...messages,
+          createAdvisorMessage(
+            'assistant',
+            `${answer}\n\nModo sin conexión — guía local de LOOPA.`,
+          ),
+        ]);
         return;
       }
 
@@ -167,7 +205,7 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
       const res = await fetch('/api/ai/advise', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: query, projectContext }),
+        body: JSON.stringify({ prompt: query, projectContext, chatHistory }),
       });
 
       const data = await res.json();
@@ -175,16 +213,22 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
         throw new Error(data.error || 'Servicio remoto no disponible');
       }
 
-      setAdvice(data.advice);
-    } catch {
-      setAdvice(
-        answerTutorialQuestionOffline(query, {
-          selectedObject,
-          workMode,
-          sceneObjects,
-        }),
-      );
-      setAdviceNote('Modo local de LOOPA — guía offline disponible sin internet');
+      if (typeof data.advice !== 'string' || !data.advice.trim()) {
+        throw new Error('El asesor IA no devolvió una respuesta.');
+      }
+      setAdvisorMessages((messages) => [
+        ...messages,
+        createAdvisorMessage('assistant', data.advice.trim()),
+      ]);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? `No se pudo obtener respuesta de la IA: ${err.message}`
+          : 'No se pudo obtener respuesta de la IA. Comprueba la conexión y la configuración del servidor.';
+      setAdvisorMessages((messages) => [
+        ...messages,
+        createAdvisorMessage('assistant', message, true),
+      ]);
     } finally {
       setLoading(false);
     }
@@ -194,8 +238,18 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
     const query = (customText ?? geoPrompt).trim();
     if (!query || geoLoading) return;
 
+    const chatHistory = geometryMessages.slice(-8).map(({ role, text }) => ({
+      role,
+      text,
+    }));
+    const currentCode = geoResult?.code;
+    const currentLanguage = geoResult?.format;
+    setGeometryMessages((messages) => [
+      ...messages,
+      createAdvisorMessage('user', query),
+    ]);
+    setGeoPrompt('');
     setGeoLoading(true);
-    setGeoError(null);
     setGeoResult(null);
 
     try {
@@ -205,6 +259,13 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
         body: JSON.stringify({
           prompt: query,
           targetFormat: geoFormatPref,
+          chatHistory,
+          ...(currentCode
+            ? {
+                currentCode,
+                currentLanguage,
+              }
+            : {}),
         }),
       });
       const data = await res.json();
@@ -232,10 +293,20 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
         code,
         evaluation,
       });
+      setGeometryMessages((messages) => [
+        ...messages,
+        createAdvisorMessage(
+          'assistant',
+          `${typeof data.summary === 'string' && data.summary.trim() ? data.summary.trim() : `Generé ${evaluation.title}.`} Puedes revisar la vista previa y añadirlo al proyecto.`,
+        ),
+      ]);
     } catch (err) {
-      setGeoError(
-        err instanceof Error ? err.message : 'Error generando geometría 3D con IA.',
-      );
+      const message =
+        err instanceof Error ? err.message : 'Error generando geometría 3D con IA.';
+      setGeometryMessages((messages) => [
+        ...messages,
+        createAdvisorMessage('assistant', message, true),
+      ]);
     } finally {
       setGeoLoading(false);
     }
@@ -264,14 +335,14 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
                 {tab === 'academy'
                   ? 'Academia LOOPA'
                   : tab === 'geometry'
-                    ? 'Generador IA de Geometría 3D'
+                    ? 'Chat IA 3D'
                     : 'LOOPA AI Advisor'}
               </h2>
               <p className="text-[11px] text-[#9ca3af]">
                 {tab === 'academy'
                   ? 'Aprende modelado 3D paso a paso guiado sobre la interfaz real'
                   : tab === 'geometry'
-                    ? 'Describe un objeto en lenguaje real para generar código/JSON y convertirlo en geometría 3D'
+                    ? 'Conversa con LOOPA para crear y ajustar modelos 3D'
                     : 'Asesor inteligente para herramientas y flujo de trabajo en LOOPA'}
               </p>
             </div>
@@ -327,7 +398,7 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
                 }`}
               >
                 <Box className="w-3.5 h-3.5" />
-                <span>Generar Geometría</span>
+                <span>Chat IA 3D</span>
               </button>
             </div>
 
@@ -583,11 +654,11 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
                 </select>
               </div>
 
-              {!geoResult && !geoLoading && (
+              {geometryMessages.length === 0 && !geoLoading && (
                 <div className="space-y-2">
                   <div className="text-[11px] font-medium text-[#9ca3af] flex items-center gap-1">
                     <Lightbulb className="w-3.5 h-3.5 text-[#fbbf24]" />
-                    <span>Ejemplos de generación directa:</span>
+                    <span>Empieza una conversación sobre el modelo que necesitas:</span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {quickGeometryPrompts.map((qp, idx) => (
@@ -607,20 +678,42 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
                 </div>
               )}
 
-              {geoLoading && (
-                <div className="py-12 flex flex-col items-center justify-center text-center gap-3">
-                  <Loader2 className="w-8 h-8 text-[#60a5fa] animate-spin" />
-                  <p className="text-xs text-[#9ca3af]">
-                    Diseñando y validando la geometría 3D en lenguaje LOOPA...
-                  </p>
-                </div>
-              )}
-
-              {geoError && (
-                <div className="rounded-lg bg-[#2a1417] border border-[#ef4444]/50 p-3 text-xs text-[#fca5a5]">
-                  {geoError}
-                </div>
-              )}
+              <div className="space-y-3" aria-live="polite">
+                {geometryMessages.map((message) => (
+                  <div
+                    key={message.id}
+                    className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                  >
+                    <div
+                      className={`max-w-[90%] whitespace-pre-wrap rounded-xl px-3 py-2.5 text-xs leading-relaxed ${
+                        message.role === 'user'
+                          ? 'bg-blue-500/15 text-blue-50'
+                          : message.isError
+                            ? 'border border-rose-400/30 bg-rose-950/30 text-rose-100'
+                            : 'border border-[#2e3a4e] bg-[#12161f] text-[#e4e6eb]'
+                      }`}
+                      data-testid={`geometry-chat-${message.role}`}
+                    >
+                      {message.role === 'assistant' && (
+                        <span className="mb-1 flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-blue-300">
+                          <Sparkles className="h-3 w-3" />
+                          LOOPA IA
+                        </span>
+                      )}
+                      {message.text}
+                    </div>
+                  </div>
+                ))}
+                {geoLoading && (
+                  <div className="flex justify-start">
+                    <div className="flex items-center gap-2 rounded-xl border border-blue-400/20 bg-blue-400/5 px-3 py-2.5 text-xs text-blue-100">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      LOOPA está pensando y modelando…
+                    </div>
+                  </div>
+                )}
+                <div ref={geometryMessagesEndRef} />
+              </div>
 
               {geoResult && (
                 <div
@@ -684,29 +777,38 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
               )}
             </div>
 
-            <div className="p-3 bg-[#1a1e27] border-t border-[#2e3442] flex items-center gap-2">
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleGenerateGeometry();
+              }}
+              className="p-3 bg-[#1a1e27] border-t border-[#2e3442] flex items-center gap-2"
+            >
               <input
                 type="text"
                 data-testid="advisor-geometry-input"
                 value={geoPrompt}
                 onChange={(e) => setGeoPrompt(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') void handleGenerateGeometry();
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
+                  }
                 }}
-                placeholder="Describe el objeto 3D que quieres generar con IA..."
+                aria-label="Escribe un mensaje para LOOPA IA"
+                placeholder="Escribe qué quieres modelar o cambiar…"
                 className="flex-1 h-9 px-3 rounded-lg bg-[#111318] border border-[#2e3442] text-xs text-white placeholder-[#6b7280] outline-none focus:border-[#60a5fa]"
               />
               <button
-                type="button"
+                type="submit"
                 data-testid="advisor-geometry-submit"
                 disabled={geoLoading || !geoPrompt.trim()}
-                onClick={() => void handleGenerateGeometry()}
                 className="h-9 px-4 rounded-lg bg-[#60a5fa] hover:bg-[#3b82f6] disabled:opacity-50 text-[#09101a] font-bold text-xs flex items-center gap-1.5 transition-colors"
               >
-                <span>Generar</span>
+                <span>Enviar</span>
                 <Sparkles className="w-3.5 h-3.5" />
               </button>
-            </div>
+            </form>
           </>
         ) : (
           <>
@@ -724,7 +826,7 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
                 </span>
               </div>
 
-              {!advice && !loading && (
+              {advisorMessages.length === 0 && !loading && (
                 <div className="space-y-2">
                   <div className="text-[11px] font-medium text-[#9ca3af] flex items-center gap-1">
                     <Lightbulb className="w-3.5 h-3.5 text-[#fbbf24]" />
@@ -748,58 +850,75 @@ export const LoopaAiAdvisorModal: React.FC<LoopaAiAdvisorModalProps> = ({
                 </div>
               )}
 
-              {loading && (
-                <div className="py-12 flex flex-col items-center justify-center text-center gap-3">
-                  <div className="w-8 h-8 rounded-full border-2 border-[#5ecd6e] border-t-transparent animate-spin" />
-                  <p className="text-xs text-[#9ca3af]">Analizando tus herramientas y proyecto actual...</p>
-                </div>
-              )}
-
-              {error && (
-                <div className="rounded-lg bg-[#2a1417] border border-[#ef4444]/50 p-3 text-xs text-[#fca5a5]">
-                  {error}
-                </div>
-              )}
-
-              {advice && (
-                <div className="rounded-lg bg-[#13161d] border border-[#343e52] p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-[#5ecd6e]">
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>Recomendación:</span>
+              <div className="space-y-3" aria-live="polite">
+                {advisorMessages.map((message) => (
+                  <div
+                    key={message.id}
+                    className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                  >
+                    <div
+                      className={`max-w-[90%] whitespace-pre-wrap rounded-xl px-3 py-2.5 text-xs leading-relaxed ${
+                        message.role === 'user'
+                          ? 'bg-emerald-500/15 text-emerald-50'
+                          : message.isError
+                            ? 'border border-rose-400/30 bg-rose-950/30 text-rose-100'
+                            : 'border border-[#343e52] bg-[#13161d] text-[#e4e6eb]'
+                      }`}
+                      data-testid={`advisor-chat-${message.role}`}
+                    >
+                      {message.role === 'assistant' && (
+                        <span className="mb-1 flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-emerald-300">
+                          <Sparkles className="h-3 w-3" />
+                          LOOPA AI
+                        </span>
+                      )}
+                      {message.text}
                     </div>
-                    {adviceNote && (
-                      <span className="text-[10px] text-[#9ca3af]">{adviceNote}</span>
-                    )}
                   </div>
-                  <div className="text-xs text-[#e4e6eb] whitespace-pre-wrap leading-relaxed font-sans">
-                    {advice}
+                ))}
+                {loading && (
+                  <div className="flex justify-start">
+                    <div className="flex items-center gap-2 rounded-xl border border-emerald-400/20 bg-emerald-400/5 px-3 py-2.5 text-xs text-emerald-100">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      LOOPA está pensando…
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+                <div ref={advisorMessagesEndRef} />
+              </div>
+
             </div>
 
-            <div className="p-3 bg-[#1a1e27] border-t border-[#2e3442] flex items-center gap-2">
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleAsk();
+              }}
+              className="p-3 bg-[#1a1e27] border-t border-[#2e3442] flex items-center gap-2"
+            >
               <input
                 type="text"
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') void handleAsk();
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
+                  }
                 }}
+                aria-label="Escribe un mensaje para LOOPA AI"
                 placeholder="¿Qué te gustaría lograr o qué herramienta necesitas?"
                 className="flex-1 h-9 px-3 rounded-lg bg-[#111318] border border-[#2e3442] text-xs text-white placeholder-[#6b7280] outline-none focus:border-[#5ecd6e]"
               />
               <button
-                type="button"
+                type="submit"
                 disabled={loading || !prompt.trim()}
-                onClick={() => void handleAsk()}
                 className="h-9 px-4 rounded-lg bg-[#5ecd6e] hover:bg-[#4bc05b] disabled:opacity-50 text-[#111317] font-bold text-xs flex items-center gap-1.5 transition-colors"
               >
-                <span>Preguntar</span>
+                <span>Enviar</span>
                 <Send className="w-3.5 h-3.5" />
               </button>
-            </div>
+            </form>
           </>
         )}
       </div>

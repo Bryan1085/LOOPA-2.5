@@ -15,9 +15,9 @@ import {
   parseLoopaCodeModel,
   serializeLoopaCodeModel,
 } from './codeTransfer.ts';
+import { getGeminiModelName } from './geminiModelConfig.ts';
 
-const GEMINI_GEOMETRY_MODEL =
-  process.env.LOOPA_CODE_GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
+const GEMINI_GEOMETRY_MODEL = getGeminiModelName();
 const MAX_GENERATED_PARTS = 20;
 const ALLOWED_PRIMITIVE_TYPES = Object.keys(PRIMITIVE_LABELS);
 type GeminiGenerateContentParameters = Parameters<
