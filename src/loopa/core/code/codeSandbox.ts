@@ -467,6 +467,464 @@ function __getBounds(mesh) {
   };
 }
 
+function __lathe(profilePoints, segments = 24, angleDeg = 360, closeCaps = true) {
+  const mesh = __createEmptyMesh();
+  if (!Array.isArray(profilePoints) || profilePoints.length < 2) return mesh;
+  const seg = Math.max(3, Math.min(64, __toInt(segments, 24)));
+  const totalDeg = Math.max(15, Math.min(360, __toNum(angleDeg, 360)));
+  const fullCircle = totalDeg >= 359.5;
+  const totalRad = fullCircle ? Math.PI * 2 : totalDeg * __DEG2RAD;
+  const stepCount = fullCircle ? seg : seg + 1;
+
+  const pts = [];
+  for (let i = 0; i < profilePoints.length; i++) {
+    const p = profilePoints[i];
+    if (!Array.isArray(p) || p.length < 2) continue;
+    const r = Math.max(0, __toNum(p[0], 0));
+    const z = __toNum(p[p.length - 1], 0);
+    pts.push([r, z]);
+  }
+  if (pts.length < 2) return mesh;
+
+  const rings = [];
+  for (let i = 0; i < pts.length; i++) {
+    const [r, z] = pts[i];
+    if (r <= 1e-4) {
+      const poleId = __addVertex(mesh, 0, 0, z, [0.5, i / (pts.length - 1)]).id;
+      rings.push({ pole: poleId });
+    } else {
+      const row = [];
+      for (let s = 0; s < stepCount; s++) {
+        const t = fullCircle ? (s / seg) * totalRad : (s / seg) * totalRad;
+        const x = Math.cos(t) * r;
+        const y = Math.sin(t) * r;
+        row.push(__addVertex(mesh, x, y, z, [s / seg, i / (pts.length - 1)]).id);
+      }
+      rings.push({ row });
+    }
+  }
+
+  for (let i = 0; i < rings.length - 1; i++) {
+    const a = rings[i];
+    const b = rings[i + 1];
+    if (a.pole && b.pole) continue;
+    if (a.pole && b.row) {
+      const count = fullCircle ? b.row.length : b.row.length - 1;
+      for (let s = 0; s < count; s++) {
+        const ns = (s + 1) % b.row.length;
+        __addFace(mesh, [a.pole, b.row[ns], b.row[s]]);
+      }
+      continue;
+    }
+    if (a.row && b.pole) {
+      const count = fullCircle ? a.row.length : a.row.length - 1;
+      for (let s = 0; s < count; s++) {
+        const ns = (s + 1) % a.row.length;
+        __addFace(mesh, [a.row[s], a.row[ns], b.pole]);
+      }
+      continue;
+    }
+    if (a.row && b.row) {
+      const count = fullCircle ? a.row.length : a.row.length - 1;
+      for (let s = 0; s < count; s++) {
+        const ns = (s + 1) % a.row.length;
+        __addFace(mesh, [a.row[s], a.row[ns], b.row[ns], b.row[s]]);
+      }
+    }
+  }
+
+  if (closeCaps && fullCircle) {
+    const first = rings[0];
+    const last = rings[rings.length - 1];
+    if (first && first.row && first.row.length >= 3) {
+      __addFace(mesh, [...first.row].reverse());
+    }
+    if (last && last.row && last.row.length >= 3) {
+      __addFace(mesh, last.row);
+    }
+  }
+  return mesh;
+}
+
+function __loft(ringsInput, closeCaps = true) {
+  const mesh = __createEmptyMesh();
+  if (!Array.isArray(ringsInput) || ringsInput.length < 2) return mesh;
+  const cleanRings = [];
+  let targetLen = 3;
+  for (const r of ringsInput) {
+    if (!Array.isArray(r) || r.length < 3) continue;
+    const pts = [];
+    for (const p of r) {
+      if (Array.isArray(p) && p.length >= 3) {
+        pts.push([__toNum(p[0], 0), __toNum(p[1], 0), __toNum(p[2], 0)]);
+      }
+    }
+    if (pts.length >= 3) {
+      cleanRings.push(pts);
+      if (pts.length > targetLen) targetLen = Math.min(64, pts.length);
+    }
+  }
+  if (cleanRings.length < 2) return mesh;
+
+  const vertRings = [];
+  for (let ir = 0; ir < cleanRings.length; ir++) {
+    const src = cleanRings[ir];
+    const row = [];
+    for (let j = 0; j < targetLen; j++) {
+      const t = (j / targetLen) * src.length;
+      const i0 = Math.floor(t) % src.length;
+      const i1 = (i0 + 1) % src.length;
+      const frac = t - Math.floor(t);
+      const p0 = src[i0], p1 = src[i1];
+      const x = __lerp(p0[0], p1[0], frac);
+      const y = __lerp(p0[1], p1[1], frac);
+      const z = __lerp(p0[2], p1[2], frac);
+      row.push(__addVertex(mesh, x, y, z, [j / targetLen, ir / (cleanRings.length - 1)]).id);
+    }
+    vertRings.push(row);
+  }
+
+  for (let ir = 0; ir < vertRings.length - 1; ir++) {
+    const r0 = vertRings[ir];
+    const r1 = vertRings[ir + 1];
+    for (let j = 0; j < targetLen; j++) {
+      const nj = (j + 1) % targetLen;
+      __addFace(mesh, [r0[j], r0[nj], r1[nj], r1[j]]);
+    }
+  }
+
+  if (closeCaps) {
+    __addFace(mesh, [...vertRings[0]].reverse());
+    __addFace(mesh, vertRings[vertRings.length - 1]);
+  }
+  return mesh;
+}
+
+function __sweep(pathPoints, radius = 0.2, radialSegments = 12, closedPath = false) {
+  const mesh = __createEmptyMesh();
+  if (!Array.isArray(pathPoints) || pathPoints.length < 2) return mesh;
+  const pts = [];
+  const radii = [];
+  const baseRadius = Math.max(0.005, __toNum(Array.isArray(radius) ? radius[0] : radius, 0.2));
+  for (let i = 0; i < pathPoints.length; i++) {
+    const p = pathPoints[i];
+    if (!Array.isArray(p) || p.length < 3) continue;
+    pts.push([__toNum(p[0], 0), __toNum(p[1], 0), __toNum(p[2], 0)]);
+    const rVal = p.length >= 4
+      ? __toNum(p[3], baseRadius)
+      : Array.isArray(radius)
+        ? __toNum(radius[Math.min(i, radius.length - 1)], baseRadius)
+        : baseRadius;
+    radii.push(Math.max(0.003, Math.abs(rVal)));
+  }
+  if (pts.length < 2) return mesh;
+
+  const seg = Math.max(4, Math.min(32, __toInt(radialSegments, 12)));
+  const n = pts.length;
+  const tangents = [];
+  for (let i = 0; i < n; i++) {
+    let pPrev = i > 0 ? pts[i - 1] : (closedPath ? pts[n - 1] : pts[0]);
+    let pNext = i < n - 1 ? pts[i + 1] : (closedPath ? pts[0] : pts[n - 1]);
+    let tx = pNext[0] - pPrev[0], ty = pNext[1] - pPrev[1], tz = pNext[2] - pPrev[2];
+    let len = Math.hypot(tx, ty, tz);
+    if (len < 1e-6) {
+      const fallback = i > 0 ? tangents[i - 1] : [0, 0, 1];
+      tangents.push(fallback);
+    } else {
+      tangents.push([tx / len, ty / len, tz / len]);
+    }
+  }
+
+  let ref = Math.abs(tangents[0][2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  let normal = __loopaVecCross(tangents[0], ref);
+  let nLen = Math.hypot(normal[0], normal[1], normal[2]);
+  normal = nLen > 1e-6 ? [normal[0] / nLen, normal[1] / nLen, normal[2] / nLen] : [1, 0, 0];
+
+  const rings = [];
+  for (let i = 0; i < n; i++) {
+    const t = tangents[i];
+    if (i > 0) {
+      const dot = normal[0] * t[0] + normal[1] * t[1] + normal[2] * t[2];
+      normal = [normal[0] - t[0] * dot, normal[1] - t[1] * dot, normal[2] - t[2] * dot];
+      nLen = Math.hypot(normal[0], normal[1], normal[2]);
+      if (nLen > 1e-6) {
+        normal = [normal[0] / nLen, normal[1] / nLen, normal[2] / nLen];
+      } else {
+        ref = Math.abs(t[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+        normal = __loopaVecCross(t, ref);
+        nLen = Math.hypot(normal[0], normal[1], normal[2]) || 1;
+        normal = [normal[0] / nLen, normal[1] / nLen, normal[2] / nLen];
+      }
+    }
+    const binormal = __loopaVecCross(t, normal);
+    const r = radii[i];
+    const center = pts[i];
+    const row = [];
+    for (let s = 0; s < seg; s++) {
+      const a = (s / seg) * Math.PI * 2;
+      const ca = Math.cos(a) * r, sa = Math.sin(a) * r;
+      const x = center[0] + normal[0] * ca + binormal[0] * sa;
+      const y = center[1] + normal[1] * ca + binormal[1] * sa;
+      const z = center[2] + normal[2] * ca + binormal[2] * sa;
+      row.push(__addVertex(mesh, x, y, z, [s / seg, i / (n - 1)]).id);
+    }
+    rings.push(row);
+  }
+
+  const ringStepLimit = closedPath ? n : n - 1;
+  for (let i = 0; i < ringStepLimit; i++) {
+    const r0 = rings[i];
+    const r1 = rings[(i + 1) % n];
+    for (let s = 0; s < seg; s++) {
+      const ns = (s + 1) % seg;
+      __addFace(mesh, [r0[s], r0[ns], r1[ns], r1[s]]);
+    }
+  }
+  if (!closedPath && rings.length >= 2) {
+    __addFace(mesh, [...rings[0]].reverse());
+    __addFace(mesh, rings[rings.length - 1]);
+  }
+  return mesh;
+}
+
+function __loopaVecCross(a, b) {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+function __mirror(mesh, axis = 'x', mergeOriginal = true) {
+  const src = __cloneMesh(mesh);
+  const mirrored = __createEmptyMesh();
+  const axIdx = axis === 'y' || axis === 1 ? 1 : axis === 'z' || axis === 2 ? 2 : 0;
+  const idMap = new Map();
+  for (const v of src.vertices) {
+    const p = [v.position[0], v.position[1], v.position[2]];
+    p[axIdx] = -p[axIdx];
+    const nv = __addVertex(mirrored, p[0], p[1], p[2], v.uv);
+    idMap.set(v.id, nv.id);
+  }
+  for (const f of src.faces) {
+    const mapped = [];
+    for (let i = f.vertexIds.length - 1; i >= 0; i--) {
+      const mv = idMap.get(f.vertexIds[i]);
+      if (mv) mapped.push(mv);
+    }
+    if (mapped.length >= 3) __addFace(mirrored, mapped, f.materialId);
+  }
+  return __toBool(mergeOriginal, true) ? __mergeMeshes([src, mirrored]) : mirrored;
+}
+
+function __subdivide(mesh, levels = 1) {
+  let current = __cloneMesh(mesh);
+  const lvls = Math.max(1, Math.min(2, __toInt(levels, 1)));
+  for (let l = 0; l < lvls; l++) {
+    if (!current.vertices.length || !current.faces.length) break;
+    let totalCorners = 0;
+    for (const f of current.faces) totalCorners += f.vertexIds.length;
+    if (current.vertices.length + current.faces.length + totalCorners > __MAX_VERTS || totalCorners > __MAX_FACES) {
+      throw new Error('La subdivisión excedería el límite permitido de vértices o caras.');
+    }
+
+    const vById = new Map();
+    const vAdjFaces = new Map();
+    for (const v of current.vertices) {
+      vById.set(v.id, v);
+      vAdjFaces.set(v.id, []);
+    }
+
+    const faceCenters = [];
+    const edgeMap = new Map();
+    const edgeKey = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
+
+    for (let fi = 0; fi < current.faces.length; fi++) {
+      const f = current.faces[fi];
+      let cx = 0, cy = 0, cz = 0;
+      let count = 0;
+      for (const vid of f.vertexIds) {
+        const v = vById.get(vid);
+        if (!v) continue;
+        cx += v.position[0]; cy += v.position[1]; cz += v.position[2];
+        count++;
+        vAdjFaces.get(vid)?.push(fi);
+      }
+      const center = count > 0 ? [cx / count, cy / count, cz / count] : [0, 0, 0];
+      faceCenters.push(center);
+
+      for (let j = 0; j < f.vertexIds.length; j++) {
+        const a = f.vertexIds[j], b = f.vertexIds[(j + 1) % f.vertexIds.length];
+        if (a === b) continue;
+        const k = edgeKey(a, b);
+        let e = edgeMap.get(k);
+        if (!e) {
+          e = { a, b, faces: [], mid: [0, 0, 0], ptId: null };
+          edgeMap.set(k, e);
+        }
+        e.faces.push(fi);
+      }
+    }
+
+    const next = __createEmptyMesh();
+    const facePtIds = faceCenters.map((c) => __addVertex(next, c[0], c[1], c[2]).id);
+
+    const vAdjEdgeMids = new Map();
+    for (const v of current.vertices) vAdjEdgeMids.set(v.id, []);
+
+    for (const e of edgeMap.values()) {
+      const va = vById.get(e.a);
+      const vb = vById.get(e.b);
+      if (!va || !vb) continue;
+      const mid = [
+        (va.position[0] + vb.position[0]) * 0.5,
+        (va.position[1] + vb.position[1]) * 0.5,
+        (va.position[2] + vb.position[2]) * 0.5,
+      ];
+      vAdjEdgeMids.get(e.a)?.push(mid);
+      vAdjEdgeMids.get(e.b)?.push(mid);
+      let ex = mid[0], ey = mid[1], ez = mid[2];
+      if (e.faces.length === 2) {
+        const f0 = faceCenters[e.faces[0]];
+        const f1 = faceCenters[e.faces[1]];
+        ex = (va.position[0] + vb.position[0] + f0[0] + f1[0]) * 0.25;
+        ey = (va.position[1] + vb.position[1] + f0[1] + f1[1]) * 0.25;
+        ez = (va.position[2] + vb.position[2] + f0[2] + f1[2]) * 0.25;
+      }
+      e.ptId = __addVertex(next, ex, ey, ez).id;
+    }
+
+    const origNewId = new Map();
+    for (const v of current.vertices) {
+      const fList = vAdjFaces.get(v.id) || [];
+      const eMids = vAdjEdgeMids.get(v.id) || [];
+      const n = eMids.length;
+      if (n >= 3 && fList.length === n) {
+        let fx = 0, fy = 0, fz = 0;
+        for (const fi of fList) {
+          fx += faceCenters[fi][0]; fy += faceCenters[fi][1]; fz += faceCenters[fi][2];
+        }
+        fx /= n; fy /= n; fz /= n;
+        let rx = 0, ry = 0, rz = 0;
+        for (const m of eMids) { rx += m[0]; ry += m[1]; rz += m[2]; }
+        rx /= n; ry /= n; rz /= n;
+        const px = (fx + 2 * rx + (n - 3) * v.position[0]) / n;
+        const py = (fy + 2 * ry + (n - 3) * v.position[1]) / n;
+        const pz = (fz + 2 * rz + (n - 3) * v.position[2]) / n;
+        origNewId.set(v.id, __addVertex(next, px, py, pz, v.uv).id);
+      } else {
+        origNewId.set(v.id, __addVertex(next, v.position[0], v.position[1], v.position[2], v.uv).id);
+      }
+    }
+
+    for (let fi = 0; fi < current.faces.length; fi++) {
+      const f = current.faces[fi];
+      const fPt = facePtIds[fi];
+      const len = f.vertexIds.length;
+      for (let j = 0; j < len; j++) {
+        const prevV = f.vertexIds[(j - 1 + len) % len];
+        const currV = f.vertexIds[j];
+        const nextV = f.vertexIds[(j + 1) % len];
+        const ePrev = edgeMap.get(edgeKey(prevV, currV))?.ptId;
+        const eNext = edgeMap.get(edgeKey(currV, nextV))?.ptId;
+        const cId = origNewId.get(currV);
+        if (cId && eNext && fPt && ePrev) {
+          __addFace(next, [cId, eNext, fPt, ePrev], f.materialId);
+        }
+      }
+    }
+    current = next;
+  }
+  return current;
+}
+
+function __displace(mesh, amplitude = 0.2, freq = 2, seed = 1) {
+  const out = __cloneMesh(mesh);
+  const amp = __toNum(amplitude, 0.2);
+  const f = Math.max(0.05, __toNum(freq, 2));
+  const s = __toNum(seed, 1);
+  const vById = new Map();
+  const nAccum = new Map();
+  for (const v of out.vertices) {
+    vById.set(v.id, v);
+    nAccum.set(v.id, [0, 0, 0]);
+  }
+  for (const face of out.faces) {
+    if (face.vertexIds.length < 3) continue;
+    const v0 = vById.get(face.vertexIds[0]);
+    const v1 = vById.get(face.vertexIds[1]);
+    const v2 = vById.get(face.vertexIds[2]);
+    if (!v0 || !v1 || !v2) continue;
+    const e1 = [v1.position[0] - v0.position[0], v1.position[1] - v0.position[1], v1.position[2] - v0.position[2]];
+    const e2 = [v2.position[0] - v0.position[0], v2.position[1] - v0.position[1], v2.position[2] - v0.position[2]];
+    const fn = __loopaVecCross(e1, e2);
+    for (const vid of face.vertexIds) {
+      const acc = nAccum.get(vid);
+      if (acc) { acc[0] += fn[0]; acc[1] += fn[1]; acc[2] += fn[2]; }
+    }
+  }
+  for (const v of out.vertices) {
+    const acc = nAccum.get(v.id) || [0, 0, 1];
+    const len = Math.hypot(acc[0], acc[1], acc[2]);
+    const nx = len > 1e-6 ? acc[0] / len : 0;
+    const ny = len > 1e-6 ? acc[1] / len : 0;
+    const nz = len > 1e-6 ? acc[2] / len : 1;
+    const nVal = __valueNoise3D(
+      v.position[0] * f + s * 13.7,
+      v.position[1] * f - s * 7.3,
+      v.position[2] * f + s * 3.1
+    );
+    v.position[0] += nx * nVal * amp;
+    v.position[1] += ny * nVal * amp;
+    v.position[2] += nz * nVal * amp;
+  }
+  return out;
+}
+
+function __taper(mesh, axis = 'z', bottomScale = 1, topScale = 0.4) {
+  const out = __cloneMesh(mesh);
+  const b = __getBounds(out);
+  const axIdx = axis === 'x' ? 0 : axis === 'y' ? 1 : 2;
+  const minVal = b.min[axIdx], span = Math.max(1e-5, b.size[axIdx]);
+  const s0 = __toNum(bottomScale, 1), s1 = __toNum(topScale, 0.4);
+  for (const v of out.vertices) {
+    const t = Math.max(0, Math.min(1, (v.position[axIdx] - minVal) / span));
+    const k = __lerp(s0, s1, t);
+    if (axIdx !== 0) v.position[0] *= k;
+    if (axIdx !== 1) v.position[1] *= k;
+    if (axIdx !== 2) v.position[2] *= k;
+  }
+  return out;
+}
+
+function __bend(mesh, angleDeg = 45, axis = 'z') {
+  const out = __cloneMesh(mesh);
+  const b = __getBounds(out);
+  const angleRad = __toNum(angleDeg, 45) * __DEG2RAD;
+  if (Math.abs(angleRad) < 1e-4) return out;
+  const span = Math.max(1e-4, axis === 'x' ? b.size[0] : axis === 'y' ? b.size[1] : b.size[2]);
+  const r = span / angleRad;
+  const base = axis === 'x' ? b.min[0] : axis === 'y' ? b.min[1] : b.min[2];
+  for (const v of out.vertices) {
+    if (axis === 'x') {
+      const t = (v.position[0] - base) / span;
+      const th = t * angleRad;
+      const off = r - v.position[2];
+      v.position[0] = base + Math.sin(th) * off;
+      v.position[2] = r - Math.cos(th) * off;
+    } else if (axis === 'y') {
+      const t = (v.position[1] - base) / span;
+      const th = t * angleRad;
+      const off = r - v.position[2];
+      v.position[1] = base + Math.sin(th) * off;
+      v.position[2] = r - Math.cos(th) * off;
+    } else {
+      const t = (v.position[2] - base) / span;
+      const th = t * angleRad;
+      const off = r - v.position[0];
+      v.position[0] = r - Math.cos(th) * off;
+      v.position[2] = base + Math.sin(th) * off;
+    }
+  }
+  return out;
+}
+
 const __loopa = Object.freeze({
   mesh: Object.freeze({
     createEmpty: __createEmptyMesh,
@@ -481,6 +939,14 @@ const __loopa = Object.freeze({
     createPyramid: __createPyramid,
     createTorus: __createTorus,
     createUVSphere: __createUVSphere,
+    lathe: __lathe,
+    loft: __loft,
+    sweep: __sweep,
+    mirror: __mirror,
+    subdivide: __subdivide,
+    displace: __displace,
+    taper: __taper,
+    bend: __bend,
     addVertex: __addVertex,
     addFace: __addFace,
     translate: __translate,

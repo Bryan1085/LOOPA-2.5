@@ -61,6 +61,10 @@ FORMATOS QUE PUEDES GENERAR (campo \`format\`):
    - \`loopa.mesh.createPyramid(baseSize, height)\`
    - \`loopa.mesh.createTorus(majorRadius, minorRadius, majorSegments, minorSegments)\`
    - \`loopa.mesh.createUVSphere(radius, segments, rings)\`
+   - \`loopa.mesh.lathe(profilePoints, segments, angleDeg, closeCaps)\` (revolución 2D \`[[radio, z], ...]\`)
+   - \`loopa.mesh.loft(rings, closeCaps)\` (une secciones 3D \`[[[x,y,z], ...], ...]\`)
+   - \`loopa.mesh.sweep(pathPoints, radius, radialSegments, closedPath)\` (tubo sobre ruta 3D \`[[x,y,z], ...]\` o \`[x,y,z,radio]\`)
+   - \`loopa.mesh.subdivide(mesh, levels)\`, \`loopa.mesh.mirror(mesh, axis, mergeOriginal)\`, \`loopa.mesh.displace(mesh, amplitude, freq, seed)\`, \`loopa.mesh.taper(mesh, axis, bottomScale, topScale)\`, \`loopa.mesh.bend(mesh, angleDeg, axis)\`
    - \`loopa.mesh.addVertex(mesh, x, y, z)\` (devuelve \`{ id, x, y, z, position }\`)
    - \`loopa.mesh.addFace(mesh, [vId0, vId1, ...])\`
    - \`loopa.mesh.translate(mesh, dx, dy, dz)\`, \`loopa.mesh.rotate(mesh, rxDeg, ryDeg, rzDeg)\`, \`loopa.mesh.scale(mesh, sx, sy, sz)\`

@@ -7,6 +7,7 @@ import { useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Box,
+  CloudUpload,
   Copy,
   Cpu,
   Edit2,
@@ -46,6 +47,7 @@ interface LoopaEcosystemLandingProps {
   onOpenNodes: () => void;
   onOpenCode: () => void;
   onOpenTimelapse: (proj: ProjectSummary) => void;
+  onUploadProjectToDb?: (proj: ProjectSummary) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -97,6 +99,7 @@ export function LoopaEcosystemLanding({
   onOpenNodes,
   onOpenCode,
   onOpenTimelapse,
+  onUploadProjectToDb,
 }: LoopaEcosystemLandingProps) {
   const [selectedTab, setSelectedTab] = useState<'gallery' | 'ecosystem'>('gallery');
   const [searchQuery, setSearchQuery] = useState('');
@@ -325,39 +328,57 @@ export function LoopaEcosystemLanding({
                       data-testid="gallery-project-card"
                       className="group bg-surface hover:bg-surface-raised border border-border hover:border-primary/40 rounded-2xl overflow-hidden flex flex-col transition-colors"
                     >
-                      <button
-                        type="button"
-                        onClick={() => void onOpenProject(proj.id)}
-                        className="relative block aspect-[4/3] bg-background overflow-hidden"
-                        aria-label={`Abrir ${proj.name}`}
-                      >
-                        {proj.thumbnailDataUrl ? (
-                          <img
-                            src={proj.thumbnailDataUrl}
-                            alt={`Vista previa de ${proj.name}`}
-                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                            draggable={false}
-                          />
-                        ) : (
-                          <span className="w-full h-full flex items-center justify-center">
-                            <Box className="w-10 h-10 text-muted-foreground" />
-                          </span>
-                        )}
-                        {proj.lastAppId && (
-                          <span
-                            className="absolute left-2 top-2 flex items-center gap-1.5 rounded-lg bg-scrim px-2 py-1 text-[10px] font-semibold text-foreground"
-                            title={`Última aplicación: ${LOOPA_APPS[proj.lastAppId].name}`}
+                      <div className="relative aspect-[4/3] bg-background overflow-hidden">
+                        <button
+                          type="button"
+                          onClick={() => void onOpenProject(proj.id)}
+                          className="relative block w-full h-full overflow-hidden text-left"
+                          aria-label={`Abrir ${proj.name}`}
+                        >
+                          {proj.thumbnailDataUrl ? (
+                            <img
+                              src={proj.thumbnailDataUrl}
+                              alt={`Vista previa de ${proj.name}`}
+                              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                              draggable={false}
+                            />
+                          ) : (
+                            <span className="w-full h-full flex items-center justify-center">
+                              <Box className="w-10 h-10 text-muted-foreground" />
+                            </span>
+                          )}
+                          {proj.lastAppId && (
+                            <span
+                              className="absolute left-2 top-2 flex items-center gap-1.5 rounded-lg bg-scrim px-2 py-1 text-[10px] font-semibold text-foreground"
+                              title={`Última aplicación: ${LOOPA_APPS[proj.lastAppId].name}`}
+                            >
+                              <LoopaAppIcon appId={proj.lastAppId} className="w-3 h-3" />
+                              {LOOPA_APPS[proj.lastAppId].tagline}
+                            </span>
+                          )}
+                          {isActive && (
+                            <span className="absolute right-2 top-2 rounded-lg bg-primary px-2 py-1 text-[10px] font-bold text-primary-foreground">
+                              Activo
+                            </span>
+                          )}
+                        </button>
+                        {onUploadProjectToDb && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onUploadProjectToDb(proj);
+                            }}
+                            data-testid={`gallery-upload-db-${proj.id}`}
+                            title="Subir modelo a la base de datos"
+                            aria-label={`Subir ${proj.name} a la base de datos`}
+                            className="absolute bottom-2 right-2 z-10 flex items-center gap-1.5 rounded-lg border border-cyan-400/45 bg-scrim/90 px-2.5 py-1.5 text-[11px] font-semibold text-cyan-200 backdrop-blur-xs transition-colors hover:border-cyan-300 hover:bg-cyan-500 hover:text-slate-950"
                           >
-                            <LoopaAppIcon appId={proj.lastAppId} className="w-3 h-3" />
-                            {LOOPA_APPS[proj.lastAppId].tagline}
-                          </span>
+                            <CloudUpload className="w-3.5 h-3.5" />
+                            <span>Subir a BD</span>
+                          </button>
                         )}
-                        {isActive && (
-                          <span className="absolute right-2 top-2 rounded-lg bg-primary px-2 py-1 text-[10px] font-bold text-primary-foreground">
-                            Activo
-                          </span>
-                        )}
-                      </button>
+                      </div>
 
                       <div className="p-3.5 flex flex-col gap-2 flex-1">
                         {isEditing ? (

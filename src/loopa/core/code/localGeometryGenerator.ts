@@ -1,10 +1,11 @@
 import { EditableMesh, type SerializedEditableMesh, type Vec3 } from '../mesh/EditableMesh.ts';
-import { appendTransformedMeshGeometry } from '../mesh/operations.ts';
+import { appendTransformedMeshGeometry, applyObjectTransformToMesh } from '../mesh/operations.ts';
 import {
   createPrimitiveMesh,
   PRIMITIVE_LABELS,
   type PrimitiveType,
 } from '../mesh/primitives.ts';
+import type { CodeGeneratedPart } from './codeGeometryTypes.ts';
 
 export interface LocalGeometryPart {
   shape: PrimitiveType;
@@ -21,6 +22,9 @@ export interface LocalGeometryDesign {
   code: string;
   mesh: SerializedEditableMesh;
   parts: LocalGeometryPart[];
+  language?: 'primitives' | 'json' | 'javascript';
+  proceduralCode?: string;
+  previewParts?: CodeGeneratedPart[];
 }
 
 interface LocalGeometryRecipe {
@@ -417,6 +421,67 @@ export function createLocalGeometryDesignFromParts(
     summary.trim().slice(0, 500) || `${name.trim()} generado por LOOPA CODE.`,
     generatorName,
   );
+}
+
+export function mergeCodeGeneratedPartsToMesh(
+  parts: CodeGeneratedPart[],
+): SerializedEditableMesh | null {
+  if (parts.length === 0) return null;
+
+  const merged = new EditableMesh();
+  for (const part of parts) {
+    const transformed = applyObjectTransformToMesh(
+      EditableMesh.fromJSON(part.mesh),
+      part.transform,
+    );
+    const vertexIds = new Map<string, string>();
+    for (const vertex of transformed.vertices) {
+      const nextVertex = merged.addVertex(
+        vertex.position[0],
+        vertex.position[1],
+        vertex.position[2],
+      );
+      vertexIds.set(vertex.id, nextVertex.id);
+    }
+    for (const face of transformed.faces) {
+      merged.addFace(
+        face.vertexIds.map((id) => vertexIds.get(id) ?? id),
+        face.materialId,
+      );
+    }
+  }
+  return merged.vertices.length > 0 && merged.faces.length > 0
+    ? merged.toJSON()
+    : null;
+}
+
+export function createProceduralGeometryDesign(params: {
+  id: string;
+  name: string;
+  summary: string;
+  language: 'json' | 'javascript';
+  proceduralCode: string;
+  previewParts: CodeGeneratedPart[];
+}): LocalGeometryDesign {
+  const cleanName = params.name.trim().slice(0, 120) || 'Modelo Procedural';
+  const merged = mergeCodeGeneratedPartsToMesh(params.previewParts);
+  if (!merged) {
+    throw new Error('El script procedural no generó caras visibles.');
+  }
+  const cleanCode = params.proceduralCode.trim();
+  return {
+    id: params.id.trim().slice(0, 120) || `proc_${Date.now().toString(36)}`,
+    name: cleanName,
+    summary:
+      params.summary.trim().slice(0, 500) ||
+      `${cleanName} generado con geometría procedural (${params.previewParts.length} partes).`,
+    code: cleanCode,
+    mesh: merged,
+    parts: [],
+    language: params.language,
+    proceduralCode: cleanCode,
+    previewParts: params.previewParts,
+  };
 }
 
 export function generateLocalGeometry(promptText: string): LocalGeometryDesign {

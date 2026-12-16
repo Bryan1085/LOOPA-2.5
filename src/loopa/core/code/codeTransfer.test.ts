@@ -3,13 +3,31 @@ import { generateLocalGeometry } from './localGeometryGenerator';
 import { parseLoopaCodeModel, serializeLoopaCodeModel } from './codeTransfer';
 
 describe('LOOPA CODE model transfer', () => {
-  it('round-trips model geometry and editable parts', () => {
+  it('round-trips model geometry, editable parts, and procedural code metadata', () => {
     const original = generateLocalGeometry('Crea un vehículo');
+    original.language = 'javascript';
+    original.proceduralCode = 'function build(loopa){ return loopa.mesh.createCube(1); }';
+    original.previewParts = [
+      {
+        id: 'part_1',
+        name: 'Chasis',
+        mesh: original.mesh,
+        transform: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] },
+        color: '#ef4444',
+        roughness: 0.3,
+        metalness: 0.6,
+        shading: 'smooth',
+      },
+    ];
     const imported = parseLoopaCodeModel(serializeLoopaCodeModel(original));
 
     expect(imported.name).toBe(original.name);
     expect(imported.mesh).toEqual(original.mesh);
     expect(imported.parts).toEqual(original.parts);
+    expect(imported.language).toBe('javascript');
+    expect(imported.proceduralCode).toBe(original.proceduralCode);
+    expect(imported.previewParts).toHaveLength(1);
+    expect(imported.previewParts?.[0].color).toBe('#ef4444');
   });
 
   it('rejects invalid formats and references to missing vertices', () => {

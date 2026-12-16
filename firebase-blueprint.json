@@ -1,0 +1,143 @@
+{
+  "entities": {
+    "LearnedModel": {
+      "title": "LearnedModel",
+      "description": "3D model uploaded by a LOOPA creator to the persistent cloud library so LOOPA CODE AI can reuse and learn its structure, proportions, and parts.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who uploaded this model.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Public creator display name (no email or PII).",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the 3D model.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "prompt": {
+          "type": "string",
+          "description": "Natural-language description or prompt describing how to generate or ask for this 3D model.",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "summary": {
+          "type": "string",
+          "description": "Concise architectural summary of parts, proportions, and materials.",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "category": {
+          "type": "string",
+          "description": "Semantic category of the 3D model.",
+          "enum": [
+            "architecture",
+            "character",
+            "furniture",
+            "vehicle",
+            "prop",
+            "nature",
+            "mechanical",
+            "abstract",
+            "other"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "description": "Bounded list of up to 12 short semantic search/learning tags."
+        },
+        "sourceType": {
+          "type": "string",
+          "description": "Origin of the uploaded 3D model.",
+          "enum": [
+            "loopa_code",
+            "scene_object",
+            "imported"
+          ]
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Access scope: private to the creator or shared across signed-in creators.",
+          "enum": [
+            "private",
+            "public"
+          ]
+        },
+        "parts": {
+          "type": "array",
+          "description": "Bounded list of up to 25 procedural primitive parts (shape, component, position, scale, rotation) for AI few-shot learning."
+        },
+        "proceduralLanguage": {
+          "type": "string",
+          "description": "Optional procedural language used by the model (primitives, json, or javascript).",
+          "enum": [
+            "primitives",
+            "json",
+            "javascript"
+          ]
+        },
+        "proceduralCode": {
+          "type": "string",
+          "description": "Optional bounded LOOPA procedural script or JSON specification used for AI code-level learning.",
+          "minLength": 0,
+          "maxLength": 16000
+        },
+        "meshData": {
+          "type": "object",
+          "description": "Optional compact native mesh representation containing positions, faceSizes, and faceIndices arrays."
+        },
+        "stats": {
+          "type": "object",
+          "description": "Mesh statistics map containing vertexCount, edgeCount, faceCount, and boundsSize."
+        },
+        "learnedUsageCount": {
+          "type": "number",
+          "description": "Counter incremented when the model is used for AI learning or loaded into a workspace."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the model was uploaded."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the model was last updated."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "authorName",
+        "name",
+        "prompt",
+        "summary",
+        "category",
+        "tags",
+        "sourceType",
+        "visibility",
+        "parts",
+        "stats",
+        "learnedUsageCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/learnedModels/{modelId}": {
+      "schema": {
+        "$ref": "#/entities/LearnedModel"
+      },
+      "description": "Cloud library of user-created 3D models stored for persistence and continuous Gemini AI learning."
+    }
+  }
+}

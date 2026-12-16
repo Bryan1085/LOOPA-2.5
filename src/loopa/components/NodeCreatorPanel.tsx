@@ -1095,7 +1095,10 @@ export const NodeCreatorPanel: React.FC<NodeCreatorPanelProps> = ({
                   </button>
                 </div>
 
-                <CustomNodePreview3D mesh={testResult?.primaryGeometry ?? null} />
+                <CustomNodePreview3D
+                  mesh={testResult?.primaryGeometry ?? null}
+                  showViewportControls={false}
+                />
 
                 {testResult && (
                   <div className="rounded border border-[#262b36] bg-[#121418] p-2 text-[10px] text-[#cbd5e1]">
@@ -1319,6 +1322,7 @@ export const NodeCreatorPanel: React.FC<NodeCreatorPanelProps> = ({
 
                       <CustomNodePreview3D
                         mesh={importPipeline.testResult?.primaryGeometry ?? null}
+                        showViewportControls={false}
                       />
 
                       <div className="flex flex-wrap justify-end gap-2 pt-1">
@@ -1494,6 +1498,7 @@ export const NodeCreatorPanel: React.FC<NodeCreatorPanelProps> = ({
 
                   <CustomNodePreview3D
                     mesh={assistantResult.testResult.primaryGeometry ?? null}
+                    showViewportControls={false}
                   />
 
                   <div className="flex flex-wrap justify-end gap-2">

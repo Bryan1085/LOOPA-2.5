@@ -1,4 +1,6 @@
 import express from 'express';
+import { PRIMITIVE_LABELS, type PrimitiveType } from '../mesh/primitives.ts';
+import type { Vec3 } from '../mesh/EditableMesh.ts';
 import { validateAssistantReferenceImages } from '../nodes/assistantRouter.ts';
 import {
   parseLoopaCodeModel,
@@ -9,10 +11,30 @@ type ValidatedReferenceImages = ReturnType<
   typeof validateAssistantReferenceImages
 >;
 
+export interface LearnedExampleInput {
+  id?: string;
+  name: string;
+  category?: string;
+  prompt: string;
+  summary?: string;
+  tags?: string[];
+  boundsSize?: Vec3;
+  proceduralLanguage?: 'primitives' | 'json' | 'javascript';
+  proceduralCode?: string;
+  parts?: Array<{
+    shape: PrimitiveType;
+    component: string;
+    position: Vec3;
+    scale: Vec3;
+    rotation?: Vec3;
+  }>;
+}
+
 export interface CodeGenerationRequest {
   prompt: string;
   referenceImages: ValidatedReferenceImages;
   currentModel?: string;
+  learnedExamples?: LearnedExampleInput[];
 }
 
 export interface CodeGenerationAdapter {
@@ -23,6 +45,80 @@ export interface CodeGenerationAdapter {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isFiniteVec3(value: unknown): value is Vec3 {
+  return (
+    Array.isArray(value) &&
+    value.length === 3 &&
+    value.every((n) => typeof n === 'number' && Number.isFinite(n))
+  );
+}
+
+function sanitizeLearnedExamples(raw: unknown): LearnedExampleInput[] {
+  if (!Array.isArray(raw)) return [];
+  const results: LearnedExampleInput[] = [];
+  for (const item of raw.slice(0, 6)) {
+    if (
+      !isRecord(item) ||
+      typeof item.name !== 'string' ||
+      typeof item.prompt !== 'string' ||
+      item.name.trim().length === 0 ||
+      item.prompt.trim().length === 0
+    ) {
+      continue;
+    }
+    const rawParts = Array.isArray(item.parts) ? item.parts : [];
+    const parts = rawParts
+      .slice(0, 20)
+      .filter(
+        (p): p is Record<string, unknown> =>
+          isRecord(p) &&
+          typeof p.shape === 'string' &&
+          Object.prototype.hasOwnProperty.call(PRIMITIVE_LABELS, p.shape) &&
+          typeof p.component === 'string' &&
+          isFiniteVec3(p.position) &&
+          isFiniteVec3(p.scale),
+      )
+      .map((p) => ({
+        shape: p.shape as PrimitiveType,
+        component: String(p.component).trim().slice(0, 64) || String(p.shape),
+        position: p.position as Vec3,
+        scale: p.scale as Vec3,
+        rotation: isFiniteVec3(p.rotation) ? (p.rotation as Vec3) : ([0, 0, 0] as Vec3),
+      }));
+
+    results.push({
+      ...(typeof item.id === 'string' ? { id: item.id.slice(0, 128) } : {}),
+      name: item.name.trim().slice(0, 120),
+      ...(typeof item.category === 'string'
+        ? { category: item.category.slice(0, 40) }
+        : {}),
+      prompt: item.prompt.trim().slice(0, 400),
+      ...(typeof item.summary === 'string'
+        ? { summary: item.summary.trim().slice(0, 400) }
+        : {}),
+      ...(Array.isArray(item.tags)
+        ? {
+            tags: item.tags
+              .filter((t): t is string => typeof t === 'string')
+              .slice(0, 8),
+          }
+        : {}),
+      ...(isFiniteVec3(item.boundsSize) ? { boundsSize: item.boundsSize } : {}),
+      ...(item.proceduralLanguage === 'primitives' ||
+      item.proceduralLanguage === 'json' ||
+      item.proceduralLanguage === 'javascript'
+        ? { proceduralLanguage: item.proceduralLanguage }
+        : {}),
+      ...(typeof item.proceduralCode === 'string' &&
+      item.proceduralCode.trim().length > 0
+        ? { proceduralCode: item.proceduralCode.trim().slice(0, 16000) }
+        : {}),
+      parts,
+    });
+  }
+  return results;
 }
 
 export type CodeGenerationAdapterProvider =
@@ -115,11 +211,14 @@ export function createCodeGenerationRouter(
       }
     }
 
+    const learnedExamples = sanitizeLearnedExamples(req.body.learnedExamples);
+
     try {
       const generatedCode = await adapter.generate({
         prompt: req.body.prompt.trim(),
         referenceImages,
         ...(currentModel ? { currentModel } : {}),
+        ...(learnedExamples.length > 0 ? { learnedExamples } : {}),
       });
       const model = parseLoopaCodeModel(generatedCode);
       res.json({ model: serializeLoopaCodeModel(model) });

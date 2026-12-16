@@ -104,6 +104,60 @@ describe('LOOPA Code — JSON Parser, JS Sandbox & AI Geometry Router', () => {
     expect(evaluateStyleRes.title).toBe('Evaluated Box');
     expect(evaluateStyleRes.parts[0].mesh.vertices.length).toBe(8);
     expect(evaluateStyleRes.parts[0].color).toBe('#22c55e');
+
+    const advancedOpsRes = await runCodeJsInSandbox(`
+      function build(loopa) {
+        const vase = loopa.mesh.lathe([[0.01, 0], [0.5, 0.2], [0.3, 0.8], [0.6, 1.4], [0.01, 1.4]], 12);
+        const ribbon = loopa.mesh.sweep(
+          [[-0.08, -0.04], [0.08, -0.04], [0.08, 0.04], [-0.08, 0.04]],
+          [[0, 0, 0], [0.5, 0.4, 0.6], [0, 0.8, 1.2]],
+          true,
+        );
+        const lofted = loopa.mesh.loft([
+          [[-0.4, -0.4, 0], [0.4, -0.4, 0], [0.4, 0.4, 0], [-0.4, 0.4, 0]],
+          [[-0.2, -0.2, 1], [0.2, -0.2, 1], [0.2, 0.2, 1], [-0.2, 0.2, 1]],
+        ], true);
+        const mirrored = loopa.mesh.mirror(
+          loopa.mesh.translate(loopa.mesh.createBox(0.3, 0.3, 0.3), 1, 0, 0),
+          'x',
+        );
+        const detailed = loopa.mesh.displace(
+          loopa.mesh.subdivide(loopa.mesh.createCube(0.6), 1),
+          0.03,
+          12,
+        );
+        const tapered = loopa.mesh.taper(loopa.mesh.createBox(0.4, 0.4, 1.2, 1, 1, 4), 'z', 0.4);
+        const bent = loopa.mesh.bend(loopa.mesh.createBox(0.2, 0.2, 1.4, 1, 1, 6), 'z', 0.5);
+        return {
+          title: 'Modelado Avanzado',
+          objects: [
+            { name: 'Jarron', mesh: vase, color: '#e11d48', roughness: 0.25, metalness: 0.1 },
+            { name: 'Cinta', mesh: ribbon, color: '#facc15', metalness: 0.8 },
+            { name: 'Loft', mesh: lofted, color: '#38bdf8' },
+            { name: 'Espejo', mesh: mirrored, color: '#a855f7' },
+            { name: 'Subdividido', mesh: detailed, color: '#22c55e' },
+            { name: 'Taper', mesh: tapered, color: '#f97316' },
+            { name: 'Bend', mesh: bent, color: '#94a3b8' },
+          ],
+        };
+      }
+    `);
+    expect(advancedOpsRes.ok).toBe(true);
+    expect(advancedOpsRes.parts).toHaveLength(7);
+    expect(advancedOpsRes.parts[0].roughness).toBe(0.25);
+    expect(advancedOpsRes.parts[1].metalness).toBe(0.8);
+    expect(advancedOpsRes.stats.vertexCount).toBeGreaterThan(140);
+    expect(advancedOpsRes.stats.faceCount).toBeGreaterThan(100);
+
+    const christmasTpl = LOOPA_CODE_TEMPLATES.find((t) => t.id === 'js-christmas-scene')!;
+    expect(christmasTpl).toBeDefined();
+    const christmasRes = await evaluateLoopaCode('javascript', christmasTpl.code);
+    expect(christmasRes.ok).toBe(true);
+    expect(christmasRes.title).toContain('Navideña');
+    expect(christmasRes.parts.length).toBeGreaterThanOrEqual(20);
+    expect(christmasRes.stats.vertexCount).toBeGreaterThan(500);
+    expect(christmasRes.parts.some((p) => p.color === '#fbbf24')).toBe(true);
+    expect(christmasRes.parts.some((p) => p.color === '#dc2626')).toBe(true);
   });
 
   it('blocks unsafe APIs and enforces timeout inside LOOPA Code JS sandbox', async () => {

@@ -2,6 +2,7 @@ import {
   parseLoopaCodeModel,
   serializeLoopaCodeModel,
 } from './codeTransfer';
+import type { LearnedExampleInput } from './codeGenerationRouter';
 import type { LocalGeometryDesign } from './localGeometryGenerator';
 
 export interface CodeGenerationClientRequest {
@@ -12,6 +13,7 @@ export interface CodeGenerationClientRequest {
     dataUrl: string;
   }>;
   currentModel?: LocalGeometryDesign;
+  learnedExamples?: LearnedExampleInput[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -29,6 +31,9 @@ export async function generateLoopaCodeOnline(
       referenceImages: request.referenceImages ?? [],
       ...(request.currentModel
         ? { currentModel: serializeLoopaCodeModel(request.currentModel) }
+        : {}),
+      ...(request.learnedExamples && request.learnedExamples.length > 0
+        ? { learnedExamples: request.learnedExamples }
         : {}),
     }),
   });

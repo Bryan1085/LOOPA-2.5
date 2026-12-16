@@ -43,6 +43,7 @@ import {
   type AdvisorModalTab,
 } from './components/LoopaAiAdvisorModal';
 import { LoopaCodeWorkspace } from './components/LoopaCodeWorkspace';
+import { LearnedModelsModal } from './components/LearnedModelsModal';
 import { TutorialFloatingHud } from './components/academy/TutorialFloatingHud';
 import { TutorialSpotlightOverlay } from './components/academy/TutorialSpotlightOverlay';
 import { subscribeAcademyActions } from './core/academy/actionBus';
@@ -94,6 +95,7 @@ import {
   SidebarModuleId,
   ToolbarLayoutPreferences,
   getNextLeftToolbarDisplayMode,
+  loadProjectFromAnyStorage,
   loadToolbarLayoutPreferences,
   resetModuleOrganizationInPrefs,
   saveToolbarLayoutPreferences,
@@ -116,6 +118,16 @@ import type {
   CodeEvaluationResult,
 } from './core/code/codeGeometryTypes';
 import { getDefaultTemplateForLanguage } from './core/code/codeTemplates';
+import { loadCodeChats } from './core/code/codeChats';
+import type { LocalGeometryDesign } from './core/code/localGeometryGenerator';
+import {
+  deleteLearnedModel,
+  fetchLearnedModels,
+  uploadLearnedModel,
+  type LearnedModelRecord,
+  type UploadLearnedModelInput,
+} from './core/firebase/learnedModelsService';
+import { useFirebaseAuth } from './core/firebase/useFirebaseAuth';
 import { getAppDocumentTitle } from './config/brand';
 import { DEMO_MODE } from './config/demo';
 import { EMPTY_MODIFIER_STATE } from './engine/TouchGestureManager';
@@ -135,6 +147,7 @@ import {
   isManuallyEditableMeshObject,
   isProceduralObject,
   PROCEDURAL_PROTECTED_NOTICE,
+  resolveEffectiveObjectData,
 } from './core/project/hierarchy';
 import { useCompanionBridge } from './companion/useCompanionBridge';
 import type { CompanionRemoteToolHandlers } from './companion/useCompanionBridge';
@@ -245,6 +258,17 @@ export default function App() {
   const [aiAdvisorInitialTab, setAiAdvisorInitialTab] =
     useState<AdvisorModalTab>('geometry');
   const [codeWorkspaceOpen, setCodeWorkspaceOpen] = useState(false);
+  const firebaseAuth = useFirebaseAuth();
+  const [galleryDbModalOpen, setGalleryDbModalOpen] = useState(false);
+  const [galleryDbLoadingModels, setGalleryDbLoadingModels] = useState(false);
+  const [galleryDbError, setGalleryDbError] = useState<string | null>(null);
+  const [galleryDbModels, setGalleryDbModels] = useState<LearnedModelRecord[]>([]);
+  const [galleryUploadTarget, setGalleryUploadTarget] = useState<{
+    projectName: string;
+    sceneObjects: SceneObjectData[];
+    codeDesign: LocalGeometryDesign | null;
+    promptHint?: string;
+  } | null>(null);
   const [academyProgress, setAcademyProgress] = useState<AcademyProgressState>(() =>
     loadAcademyProgress(),
   );
@@ -2256,6 +2280,118 @@ export default function App() {
         setLauncherProject(projSummary);
       }
       return created;
+    },
+    [store],
+  );
+
+  const refreshGalleryCloudModels = useCallback(async () => {
+    if (!firebaseAuth.user) {
+      setGalleryDbModels([]);
+      return;
+    }
+    setGalleryDbLoadingModels(true);
+    setGalleryDbError(null);
+    try {
+      const list = await fetchLearnedModels(firebaseAuth.user.uid);
+      setGalleryDbModels(list);
+    } catch (err) {
+      setGalleryDbError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudieron cargar los modelos desde la base de datos.',
+      );
+    } finally {
+      setGalleryDbLoadingModels(false);
+    }
+  }, [firebaseAuth.user]);
+
+  useEffect(() => {
+    if (!galleryDbModalOpen) return;
+    if (firebaseAuth.user) {
+      void refreshGalleryCloudModels();
+    } else {
+      setGalleryDbModels([]);
+    }
+  }, [firebaseAuth.user, galleryDbModalOpen, refreshGalleryCloudModels]);
+
+  const handleOpenUploadProjectToDb = useCallback(
+    async (proj: ProjectSummary) => {
+      try {
+        const projectData =
+          proj.id === store.project.id
+            ? store.project
+            : await loadProjectFromAnyStorage(proj.id);
+
+        if (!projectData) {
+          store.showToast('No se pudo cargar el proyecto para subirlo a la base de datos.');
+          return;
+        }
+
+        const activeScene =
+          projectData.scenes.find((s) => s.id === projectData.activeSceneId) ??
+          projectData.scenes[0];
+        const rawObjects = activeScene?.objects ?? [];
+        const resolvedObjects = rawObjects
+          .map((obj) => resolveEffectiveObjectData(obj, rawObjects))
+          .filter(
+            (obj) =>
+              obj.objectType === 'mesh' &&
+              obj.mesh.vertices.length > 0 &&
+              obj.mesh.faces.length > 0,
+          );
+
+        let codeDesign: LocalGeometryDesign | null = null;
+        let promptHint: string | undefined;
+        try {
+          const chats = loadCodeChats(projectData.id);
+          const chatWithDesign =
+            chats.find((chat) => chat.design && chat.linkedObjectId) ??
+            chats.find((chat) => Boolean(chat.design));
+          if (chatWithDesign?.design) {
+            codeDesign = chatWithDesign.design;
+            const lastUserMsg = [...chatWithDesign.messages]
+              .reverse()
+              .find((m) => m.role === 'user');
+            promptHint = lastUserMsg?.text || chatWithDesign.design.name;
+          }
+        } catch {
+          // Ignore malformed local code chats; scene objects still upload cleanly.
+        }
+
+        if (resolvedObjects.length === 0 && !codeDesign) {
+          store.showToast('Este proyecto no contiene modelos 3D para subir a la base de datos.');
+          return;
+        }
+
+        setGalleryUploadTarget({
+          projectName: projectData.name,
+          sceneObjects: resolvedObjects,
+          codeDesign,
+          promptHint,
+        });
+        setGalleryDbModalOpen(true);
+      } catch {
+        store.showToast('No se pudo preparar el modelo del proyecto para subirlo.');
+      }
+    },
+    [store],
+  );
+
+  const handleGalleryUploadModel = useCallback(
+    async (input: UploadLearnedModelInput) => {
+      const result = await uploadLearnedModel(input);
+      setGalleryDbModels((prev) => [result.record, ...prev]);
+      store.showToast(`"${result.record.name}" subido a la base de datos.`);
+      return result;
+    },
+    [store],
+  );
+
+  const handleGalleryDeleteModel = useCallback(
+    async (modelId: string) => {
+      await deleteLearnedModel(modelId);
+      setGalleryDbModels((prev) => prev.filter((m) => m.id !== modelId));
+      store.showToast('Modelo eliminado de la base de datos.');
     },
     [store],
   );
@@ -4322,6 +4458,9 @@ export default function App() {
           onOpenTimelapse={(proj) => {
             setTimelapseTarget({ id: proj.id, name: proj.name });
           }}
+          onUploadProjectToDb={(proj) => {
+            void handleOpenUploadProjectToDb(proj);
+          }}
           onNotify={store.showToast}
         />
       )}
@@ -4329,6 +4468,24 @@ export default function App() {
         <LoopaCodeWorkspace
           projectId={store.project.id}
           projectName={store.project.name}
+          materials={store.project.materials}
+          sceneObjects={store.renderedObjects}
+          displayMode={store.settings.displayMode}
+          xrayTransparency={store.settings.xrayTransparency}
+          showWireframeOverlay={Boolean(store.settings.showWireframeOverlay)}
+          showGrid={store.settings.showGrid}
+          showAxes={store.settings.showAxes}
+          projection={store.projection}
+          onSelectDisplayMode={store.setDisplayMode}
+          onChangeXrayTransparency={store.setXrayTransparency}
+          onToggleWireframeOverlay={store.toggleWireframeOverlay}
+          onToggleGrid={() =>
+            store.updateSettings({ showGrid: !store.settings.showGrid })
+          }
+          onToggleAxes={() =>
+            store.updateSettings({ showAxes: !store.settings.showAxes })
+          }
+          onToggleProjection={store.setProjection}
           onClose={() => setCodeWorkspaceOpen(false)}
           onAddGeneratedGeometry={store.addGeneratedMesh}
           onUpdateGeneratedGeometry={store.updateGeneratedMesh}
@@ -4745,6 +4902,28 @@ export default function App() {
             </button>
           </div>
         )}
+
+      <LearnedModelsModal
+        isOpen={galleryDbModalOpen}
+        initialTab="upload"
+        user={firebaseAuth.user}
+        authReady={firebaseAuth.authReady}
+        isSigningIn={firebaseAuth.isSigningIn}
+        authError={firebaseAuth.authError}
+        onSignIn={firebaseAuth.signIn}
+        onSignOut={firebaseAuth.signOut}
+        models={galleryDbModels}
+        isLoadingModels={galleryDbLoadingModels}
+        dbError={galleryDbError}
+        onRefreshModels={refreshGalleryCloudModels}
+        onUploadModel={handleGalleryUploadModel}
+        onDeleteModel={handleGalleryDeleteModel}
+        currentDesign={galleryUploadTarget?.codeDesign ?? null}
+        currentPromptHint={galleryUploadTarget?.promptHint}
+        projectNameHint={galleryUploadTarget?.projectName}
+        sceneObjects={galleryUploadTarget?.sceneObjects ?? []}
+        onClose={() => setGalleryDbModalOpen(false)}
+      />
 
       <OfflineIndicator />
     </div>

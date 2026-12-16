@@ -80,7 +80,13 @@ function isDesign(value: unknown): value is LocalGeometryDesign {
     typeof value.code === 'string' &&
     isMesh(value.mesh) &&
     Array.isArray(value.parts) &&
-    value.parts.every(isPart)
+    value.parts.every(isPart) &&
+    (value.language === undefined ||
+      value.language === 'primitives' ||
+      value.language === 'json' ||
+      value.language === 'javascript') &&
+    (value.proceduralCode === undefined || typeof value.proceduralCode === 'string') &&
+    (value.previewParts === undefined || Array.isArray(value.previewParts))
   );
 }
 

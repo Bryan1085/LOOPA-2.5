@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Brain,
   Check,
+  CloudUpload,
   Code2,
+  Database,
   ExternalLink,
   FileCode2,
   Eye,
@@ -34,12 +37,14 @@ import {
 } from '../core/code/codeChats';
 import {
   applyLocalGeometryEdit,
+  createProceduralGeometryDesign,
   generateLocalGeometry,
   type LocalGeometryDesign,
 } from '../core/code/localGeometryGenerator';
 import { parseLoopaCodeModel } from '../core/code/codeTransfer';
 import { generateLoopaCodeOnline } from '../core/code/codeGenerationClient';
 import { evaluateLoopaCode } from '../core/code/codeSandbox';
+import { LOOPA_CODE_TEMPLATES } from '../core/code/codeTemplates';
 import type {
   CodeEditorLanguage,
   CodeGeneratedPart,
@@ -47,6 +52,24 @@ import type {
 import type { SerializedEditableMesh } from '../core/mesh/EditableMesh';
 import { EditableMesh } from '../core/mesh/EditableMesh';
 import { applyObjectTransformToMesh } from '../core/mesh/operations';
+import type {
+  CameraProjection,
+  MaterialAsset,
+  SceneObjectData,
+  ViewportDisplayMode,
+} from '../core/project/types';
+import {
+  deleteLearnedModel,
+  fetchLearnedModels,
+  incrementLearnedModelUsage,
+  reconstructDesignFromLearnedModelAsync,
+  selectRelevantLearnedExamples,
+  uploadLearnedModel,
+  type LearnedModelRecord,
+  type UploadLearnedModelInput,
+} from '../core/firebase/learnedModelsService';
+import { useFirebaseAuth } from '../core/firebase/useFirebaseAuth';
+import { LearnedModelsModal } from './LearnedModelsModal';
 import { SculptDualViewportSplit } from './SculptDualViewportSplit';
 import { CustomNodePreview3D } from './CustomNodePreview3D';
 
@@ -115,6 +138,20 @@ function mergeCodeGeneratedParts(
 interface LoopaCodeWorkspaceProps {
   projectId: string;
   projectName: string;
+  materials?: MaterialAsset[];
+  sceneObjects?: SceneObjectData[];
+  displayMode?: ViewportDisplayMode;
+  xrayTransparency?: number;
+  showWireframeOverlay?: boolean;
+  showGrid?: boolean;
+  showAxes?: boolean;
+  projection?: CameraProjection;
+  onSelectDisplayMode?: (mode: ViewportDisplayMode) => void;
+  onChangeXrayTransparency?: (value: number) => void;
+  onToggleWireframeOverlay?: () => void;
+  onToggleGrid?: () => void;
+  onToggleAxes?: () => void;
+  onToggleProjection?: (next: CameraProjection) => void;
   onClose: () => void;
   onAddGeneratedGeometry: (
     mesh: SerializedEditableMesh,
@@ -174,6 +211,20 @@ function makeChatTitle(prompt: string): string {
 export function LoopaCodeWorkspace({
   projectId,
   projectName,
+  materials = [],
+  sceneObjects = [],
+  displayMode,
+  xrayTransparency,
+  showWireframeOverlay,
+  showGrid,
+  showAxes,
+  projection,
+  onSelectDisplayMode,
+  onChangeXrayTransparency,
+  onToggleWireframeOverlay,
+  onToggleGrid,
+  onToggleAxes,
+  onToggleProjection,
   onClose,
   onAddGeneratedGeometry,
   onUpdateGeneratedGeometry,
@@ -190,7 +241,13 @@ export function LoopaCodeWorkspace({
   const [generated, setGenerated] = useState<LocalGeometryDesign | null>(null);
   const [sourcePreviewMesh, setSourcePreviewMesh] =
     useState<SerializedEditableMesh | null>(null);
+  const [sourcePreviewParts, setSourcePreviewParts] = useState<
+    CodeGeneratedPart[] | null
+  >(null);
   const [sourcePreviewName, setSourcePreviewName] = useState<string | null>(
+    null,
+  );
+  const [previewMaterialId, setPreviewMaterialId] = useState<string | null>(
     null,
   );
   const [isViewerOpen, setIsViewerOpen] = useState(false);
@@ -201,8 +258,24 @@ export function LoopaCodeWorkspace({
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const { authReady, user, isSigningIn, authError, signIn, signOut } =
+    useFirebaseAuth();
+  const [cloudModels, setCloudModels] = useState<LearnedModelRecord[]>([]);
+  const [isLoadingCloudModels, setIsLoadingCloudModels] = useState(false);
+  const [cloudDbError, setCloudDbError] = useState<string | null>(null);
+  const [dbModalOpen, setDbModalOpen] = useState(false);
+  const [dbModalTab, setDbModalTab] = useState<'library' | 'upload'>('library');
 
   const activeChat = chats.find((chat) => chat.id === activeChatId) ?? null;
+  const linkedSceneObject = activeChat?.linkedObjectId
+    ? sceneObjects.find((obj) => obj.id === activeChat.linkedObjectId) ?? null
+    : null;
+  const effectiveMaterialId =
+    previewMaterialId ?? linkedSceneObject?.materialId ?? '__default__';
+  const effectiveShading =
+    linkedSceneObject?.objectType === 'mesh'
+      ? linkedSceneObject.shading
+      : 'flat';
 
   useEffect(() => {
     try {
@@ -228,6 +301,32 @@ export function LoopaCodeWorkspace({
       setIsLoading(false);
     }
   }, [projectId]);
+
+  const refreshCloudModels = async () => {
+    if (!authReady || !user) {
+      setCloudModels([]);
+      return;
+    }
+    setIsLoadingCloudModels(true);
+    setCloudDbError(null);
+    try {
+      const records = await fetchLearnedModels(user.uid);
+      setCloudModels(records);
+    } catch (loadErr) {
+      setCloudDbError(
+        loadErr instanceof Error
+          ? loadErr.message
+          : 'No se pudo cargar la base de datos de modelos.',
+      );
+    } finally {
+      setIsLoadingCloudModels(false);
+    }
+  };
+
+  useEffect(() => {
+    void refreshCloudModels();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady, user?.uid]);
 
   useEffect(() => {
     let active = true;
@@ -291,6 +390,7 @@ export function LoopaCodeWorkspace({
       const text = await file.text();
       setSourceFile({ name: file.name, language: getLanguage(file.name), text });
       setSourcePreviewMesh(null);
+      setSourcePreviewParts(null);
       setSourcePreviewName(null);
       setShowGeneratedCode(false);
       setError(null);
@@ -337,6 +437,7 @@ export function LoopaCodeWorkspace({
         throw new Error('El archivo no produjo una malla visible.');
       }
       setSourcePreviewMesh(mesh);
+      setSourcePreviewParts(evaluation.parts);
       setSourcePreviewName(evaluation.title);
       setIsViewerOpen(true);
       setNotice(
@@ -359,6 +460,10 @@ export function LoopaCodeWorkspace({
       setChats(loadCodeChats(projectId));
       setActiveChatId(chat.id);
       setGenerated(null);
+      setSourcePreviewMesh(null);
+      setSourcePreviewParts(null);
+      setSourcePreviewName(null);
+      setPreviewMaterialId(null);
       setPrompt('');
       setIsViewerOpen(false);
       setError(null);
@@ -375,6 +480,10 @@ export function LoopaCodeWorkspace({
   const handleSelectChat = (chat: CodeChat) => {
     setActiveChatId(chat.id);
     setGenerated(chat.design);
+    setSourcePreviewMesh(null);
+    setSourcePreviewParts(null);
+    setSourcePreviewName(null);
+    setPreviewMaterialId(null);
     setIsViewerOpen(Boolean(chat.design));
     setError(null);
     setNotice(null);
@@ -387,6 +496,10 @@ export function LoopaCodeWorkspace({
       const reset = nextChats.find((chat) => chat.id === activeChat.id);
       setChats(nextChats);
       setGenerated(null);
+      setSourcePreviewMesh(null);
+      setSourcePreviewParts(null);
+      setSourcePreviewName(null);
+      setPreviewMaterialId(null);
       setPrompt('');
       setIsViewerOpen(false);
       setError(null);
@@ -472,16 +585,71 @@ export function LoopaCodeWorkspace({
       }
 
       usedOnline = onlineAvailable;
-      const design = onlineAvailable
-        ? await generateLoopaCodeOnline({
-            prompt: request,
-            ...(activeChat.design
-              ? { currentModel: activeChat.design }
-              : {}),
-          })
-        : activeChat.design
+      const relevantExamples =
+        cloudModels.length > 0
+          ? selectRelevantLearnedExamples(cloudModels, request, 6)
+          : [];
+      const isChristmasPrompt =
+        /\b(navidad|navidena|navideno|christmas|xmas)\b/i.test(
+          request
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, ''),
+        );
+      let design: LocalGeometryDesign | null;
+      if (onlineAvailable) {
+        design = await generateLoopaCodeOnline({
+          prompt: request,
+          ...(activeChat.design ? { currentModel: activeChat.design } : {}),
+          ...(relevantExamples.length > 0
+            ? { learnedExamples: relevantExamples }
+            : {}),
+        });
+      } else if (!activeChat.design && isChristmasPrompt) {
+        const christmasTpl = LOOPA_CODE_TEMPLATES.find(
+          (t) => t.id === 'js-christmas-scene',
+        );
+        if (christmasTpl) {
+          const evalRes = await evaluateLoopaCode('javascript', christmasTpl.code);
+          if (evalRes.ok && evalRes.parts.length > 0) {
+            design = createProceduralGeometryDesign({
+              id: `christmas_${Date.now().toString(36)}`,
+              name: evalRes.title,
+              summary:
+                'Escena navideña procedural generada con lathe, sweep, loft y displace (árbol, guirnalda, esferas, muñeco de nieve, regalos, bastones y cabaña).',
+              language: 'javascript',
+              proceduralCode: christmasTpl.code,
+              previewParts: evalRes.parts,
+            });
+          } else {
+            design = generateLocalGeometry(request);
+          }
+        } else {
+          design = generateLocalGeometry(request);
+        }
+      } else {
+        design = activeChat.design
           ? applyLocalGeometryEdit(activeChat.design, request)
           : generateLocalGeometry(request);
+      }
+
+      if (onlineAvailable && relevantExamples.length > 0) {
+        const usedIds = relevantExamples
+          .map((ex) => ex.id)
+          .filter((id): id is string => Boolean(id));
+        if (usedIds.length > 0) {
+          void incrementLearnedModelUsage(usedIds)
+            .then(() => {
+              setCloudModels((prev) =>
+                prev.map((m) =>
+                  usedIds.includes(m.id)
+                    ? { ...m, learnedUsageCount: m.learnedUsageCount + 1 }
+                    : m,
+                ),
+              );
+            })
+            .catch(() => {});
+        }
+      }
       if (!design && activeChat.linkedObjectId) {
         const deleted = onDeleteGeneratedGeometry(activeChat.linkedObjectId);
         if (!deleted) {
@@ -526,7 +694,9 @@ export function LoopaCodeWorkspace({
       setNotice(
         design
           ? onlineAvailable
-            ? 'Geometría generada con IA. Puedes seguir pidiendo cambios.'
+            ? relevantExamples.length > 0
+              ? `Geometría generada con IA usando ${relevantExamples.length} modelo(s) aprendido(s) de la BD.`
+              : 'Geometría generada con IA. Puedes seguir pidiendo cambios.'
             : 'Geometría actualizada localmente. Puedes seguir pidiendo cambios.'
           : activeChat.linkedObjectId
             ? 'Geometría eliminada del chat y del proyecto.'
@@ -623,6 +793,97 @@ export function LoopaCodeWorkspace({
     }
   };
 
+  const handleUploadToDb = async (input: UploadLearnedModelInput) => {
+    const result = await uploadLearnedModel(input);
+    setCloudModels((prev) => [result.record, ...prev]);
+    setNotice(
+      `Modelo "${result.record.name}" guardado en la base de datos para aprendizaje.`,
+    );
+    return result;
+  };
+
+  const handleDeleteFromDb = async (modelId: string) => {
+    await deleteLearnedModel(modelId);
+    setCloudModels((prev) => prev.filter((m) => m.id !== modelId));
+    setNotice('Modelo eliminado de la base de datos.');
+  };
+
+  const handleLoadLearnedDesign = (
+    design: LocalGeometryDesign,
+    sourcePrompt: string,
+    openInChat: boolean,
+  ) => {
+    if (openInChat && activeChat) {
+      persistChat({
+        ...activeChat,
+        design,
+        messages: [
+          ...activeChat.messages,
+          createMessage(
+            'assistant',
+            `Cargué "${design.name}" desde la base de datos (referencia: "${sourcePrompt}"). Puedes pedirme modificaciones sobre este modelo.`,
+          ),
+        ],
+      });
+      setNotice(`Modelo "${design.name}" cargado en el chat y visor 3D.`);
+    } else {
+      setSourcePreviewMesh(design.mesh);
+      setSourcePreviewParts(design.previewParts ?? null);
+      setSourcePreviewName(design.name);
+      setNotice(`Previsualizando "${design.name}" desde la base de datos.`);
+    }
+    setIsViewerOpen(true);
+  };
+
+  const handleLoadChristmasScene = async () => {
+    if (!activeChat || isGenerating) return;
+    const christmasTpl = LOOPA_CODE_TEMPLATES.find(
+      (t) => t.id === 'js-christmas-scene',
+    );
+    if (!christmasTpl) return;
+    setIsGenerating(true);
+    setError(null);
+    try {
+      const evalRes = await evaluateLoopaCode('javascript', christmasTpl.code);
+      if (!evalRes.ok || evalRes.parts.length === 0) {
+        throw new Error(
+          evalRes.errors.join(' ') || 'No se pudo construir la escena navideña.',
+        );
+      }
+      const nextDesign = createProceduralGeometryDesign({
+        id: `christmas_${Date.now().toString(36)}`,
+        name: evalRes.title,
+        summary:
+          'Escena navideña procedural generada con lathe, sweep, loft, mirror y displace (árbol, guirnalda, esferas, muñeco de nieve, regalos, bastones y cabaña).',
+        language: 'javascript',
+        proceduralCode: christmasTpl.code,
+        previewParts: evalRes.parts,
+      });
+      persistChat({
+        ...activeChat,
+        title: makeChatTitle('Escena navideña'),
+        messages: [
+          ...activeChat.messages,
+          createMessage('user', 'Hazme una escena navideña procedural'),
+          createMessage('assistant', nextDesign.summary, false, 'local'),
+        ],
+        design: nextDesign,
+      });
+      onSelectDisplayMode?.('material');
+      setIsViewerOpen(true);
+      setShowGeneratedCode(true);
+      setNotice('Escena navideña procedural lista en Material Preview.');
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo cargar la escena navideña.',
+      );
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
   const handleImportCode = () => {
     if (!activeChat) return;
     try {
@@ -674,6 +935,36 @@ export function LoopaCodeWorkspace({
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setDbModalTab('library');
+              setDbModalOpen(true);
+            }}
+            className={`flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold transition-colors ${
+              user
+                ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
+                : 'border-cyan-400/30 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20'
+            }`}
+            title="Explorar modelos guardados y entrenar a la IA"
+          >
+            <Database className="h-4 w-4" />
+            <span className="hidden sm:inline">
+              {user ? `Base de Datos (${cloudModels.length})` : 'Conectar BD'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setDbModalTab('upload');
+              setDbModalOpen(true);
+            }}
+            className="flex h-9 items-center gap-1.5 rounded-lg border border-emerald-400/30 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-400/10"
+            title="Subir modelo actual o del proyecto a Firestore"
+          >
+            <CloudUpload className="h-4 w-4" />
+            <span className="hidden md:inline">Subir modelo</span>
+          </button>
           <a
             href="/code"
             target="_blank"
@@ -710,30 +1001,97 @@ export function LoopaCodeWorkspace({
                     {generated?.name ?? sourcePreviewName ?? 'sin geometría'}
                   </h2>
                   <p className="mt-1 text-[10px] text-slate-500">
-                    Arrastra para orbitar · rueda para acercar
+                    Sólido · Material Preview · X-Ray · Wireframe · Luces
                   </p>
                 </div>
-                {generated && (
-                  <button
-                    type="button"
-                    onClick={handleAcceptGeometry}
-                    className="rounded-lg bg-emerald-400 px-3 py-2 text-[10px] font-bold text-slate-950 hover:bg-emerald-300"
-                  >
-                    {activeChat?.linkedObjectId
-                      ? 'Actualizar en el proyecto'
-                      : 'Añadir al proyecto'}
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {materials.length > 0 && (generated || sourcePreviewMesh) && (
+                    <select
+                      aria-label="Material de vista previa"
+                      value={effectiveMaterialId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPreviewMaterialId(val === '__default__' ? null : val);
+                      }}
+                      className="h-8 max-w-[150px] rounded-lg border border-[#303642] bg-[#0b0e14] px-2 text-[10px] text-slate-200 outline-none focus:border-cyan-400/60"
+                      title="Previsualizar material del proyecto en Material Preview"
+                    >
+                      <option value="__default__">Material por defecto</option>
+                      {materials.map((mat) => (
+                        <option key={mat.id} value={mat.id}>
+                          {mat.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {(generated || sourcePreviewMesh) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDbModalTab('upload');
+                        setDbModalOpen(true);
+                      }}
+                      className="flex items-center gap-1 rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-2.5 py-2 text-[10px] font-semibold text-cyan-200 hover:bg-cyan-500/20"
+                      title="Guardar este modelo en Firestore para que la IA aprenda"
+                    >
+                      <CloudUpload className="h-3.5 w-3.5" />
+                      <span>Subir a BD</span>
+                    </button>
+                  )}
+                  {generated?.previewParts?.some((part) => Boolean(part.color)) &&
+                    displayMode === 'solid' &&
+                    onSelectDisplayMode && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectDisplayMode('material')}
+                        className="rounded-lg border border-amber-400/35 bg-amber-500/10 px-2.5 py-2 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/20"
+                        title="Activar Material Preview para ver colores y materiales PBR"
+                      >
+                        Ver colores PBR
+                      </button>
+                    )}
+                  {generated && (
+                    <button
+                      type="button"
+                      onClick={handleAcceptGeometry}
+                      className="rounded-lg bg-emerald-400 px-3 py-2 text-[10px] font-bold text-slate-950 hover:bg-emerald-300"
+                    >
+                      {activeChat?.linkedObjectId
+                        ? 'Actualizar en el proyecto'
+                        : 'Añadir al proyecto'}
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="min-h-0 flex-1">
                 {generated || sourcePreviewMesh ? (
                   <CustomNodePreview3D
                     mesh={generated?.mesh ?? sourcePreviewMesh}
+                    previewParts={
+                      generated?.previewParts ??
+                      (generated ? null : sourcePreviewParts)
+                    }
+                    materials={materials}
+                    sceneObjects={sceneObjects}
+                    defaultMaterialId={effectiveMaterialId}
+                    shading={effectiveShading}
+                    displayMode={displayMode}
+                    xrayTransparency={xrayTransparency}
+                    showWireframeOverlay={showWireframeOverlay}
+                    showGrid={showGrid}
+                    showAxes={showAxes}
+                    projection={projection}
+                    onSelectDisplayMode={onSelectDisplayMode}
+                    onChangeXrayTransparency={onChangeXrayTransparency}
+                    onToggleWireframeOverlay={onToggleWireframeOverlay}
+                    onToggleGrid={onToggleGrid}
+                    onToggleAxes={onToggleAxes}
+                    onToggleProjection={onToggleProjection}
                     className="h-full min-h-[260px]"
                     emptyLabel="La generación local no produjo una malla visible."
                   />
                 ) : (
-                  <div className="flex h-full min-h-[260px] items-center justify-center p-6 text-center text-xs text-slate-500">
+                  <div className="flex h-full min-h-[260px] items-center justify-center bg-[#1d1f24] p-6 text-center text-xs text-slate-400">
                     Describe una forma en el chat para verla aquí.
                   </div>
                 )}
@@ -741,10 +1099,12 @@ export function LoopaCodeWorkspace({
               {generated && (
                 <details className="max-h-44 shrink-0 border-t border-[#252a35]">
                   <summary className="cursor-pointer px-3 py-2 text-[10px] font-semibold text-slate-400">
-                    Especificación JSON generada
+                    {generated.language === 'javascript'
+                      ? 'Script JavaScript procedural generado'
+                      : 'Especificación JSON generada'}
                   </summary>
                   <pre className="max-h-32 overflow-auto px-3 pb-3 font-mono text-[10px] text-slate-300">
-                    {generated.code}
+                    {generated.proceduralCode ?? generated.code}
                   </pre>
                 </details>
               )}
@@ -869,8 +1229,47 @@ export function LoopaCodeWorkspace({
               </section>
               <section className="border-t border-[#252a35] p-3">
                 <div className="flex items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 text-[10px] font-semibold text-cyan-200">
+                    <Brain className="h-3.5 w-3.5" />
+                    Aprendizaje BD ({cloudModels.length})
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDbModalTab('library');
+                      setDbModalOpen(true);
+                    }}
+                    className="text-[9px] font-semibold text-cyan-300 hover:text-cyan-200"
+                  >
+                    {user ? 'Abrir' : 'Conectar'}
+                  </button>
+                </div>
+                <p className="mt-1 text-[9px] leading-relaxed text-slate-500">
+                  {user
+                    ? 'Gemini usa tus modelos subidos como referencia al generar.'
+                    : 'Conecta Google para subir modelos y entrenar a la IA.'}
+                </p>
+                {cloudModels.slice(0, 3).map((model) => (
+                  <button
+                    key={model.id}
+                    type="button"
+                    onClick={() => {
+                      void reconstructDesignFromLearnedModelAsync(model).then(
+                        (d) => {
+                          if (d) handleLoadLearnedDesign(d, model.prompt, false);
+                        },
+                      );
+                    }}
+                    className="mt-1 block w-full truncate text-left text-[9px] text-slate-400 hover:text-cyan-200"
+                  >
+                    • {model.name}
+                  </button>
+                ))}
+              </section>
+              <section className="border-t border-[#252a35] p-3">
+                <div className="flex items-center justify-between gap-2">
                   <p className="text-[10px] font-semibold text-slate-400">
-                    Memoria ({memory.length})
+                    Memoria local ({memory.length})
                   </p>
                   <button
                     type="button"
@@ -981,9 +1380,17 @@ export function LoopaCodeWorkspace({
                     </div>
                     <h3 className="mt-4 text-sm font-bold">¿Qué diseñamos?</h3>
                     <p className="mt-2 max-w-sm text-[11px] leading-relaxed text-slate-500">
-                      Describe un objeto sencillo. Después puedes pedir que agregue o
-                      quite partes, o cambiar su tamaño.
+                      Describe desde un objeto sencillo hasta una escena completa en
+                      JavaScript procedural (lathe, sweep, loft, ruido 3D) y materiales PBR.
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleLoadChristmasScene()}
+                      disabled={isGenerating}
+                      className="mt-4 rounded-lg border border-emerald-400/35 bg-emerald-500/10 px-3 py-2 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20"
+                    >
+                      Cargar Escena Navideña procedural
+                    </button>
                   </div>
                 )}
                 {isGenerating && (
@@ -1093,6 +1500,47 @@ export function LoopaCodeWorkspace({
           </button>
         </div>
       )}
+
+      <LearnedModelsModal
+        isOpen={dbModalOpen}
+        initialTab={dbModalTab}
+        user={user}
+        authReady={authReady}
+        isSigningIn={isSigningIn}
+        authError={authError}
+        onSignIn={signIn}
+        onSignOut={signOut}
+        models={cloudModels}
+        isLoadingModels={isLoadingCloudModels}
+        dbError={cloudDbError}
+        onRefreshModels={refreshCloudModels}
+        onUploadModel={handleUploadToDb}
+        onDeleteModel={handleDeleteFromDb}
+        onPreviewModel={(design) =>
+          handleLoadLearnedDesign(design, design.name, false)
+        }
+        onLoadModelToChat={(design, sourcePrompt) =>
+          handleLoadLearnedDesign(design, sourcePrompt, true)
+        }
+        onAddModelToProject={(mesh, name) => {
+          const addedId = onAddGeneratedGeometry(mesh, name);
+          if (addedId) {
+            setNotice(`"${name}" añadido al proyecto actual.`);
+          } else {
+            setError('No se pudo añadir el modelo al proyecto.');
+          }
+        }}
+        currentDesign={generated}
+        currentPromptHint={
+          activeChat?.messages
+            .filter((m) => m.role === 'user')
+            .at(-1)?.text ?? ''
+        }
+        sourcePreviewMesh={sourcePreviewMesh}
+        sourcePreviewName={sourcePreviewName}
+        sceneObjects={sceneObjects}
+        onClose={() => setDbModalOpen(false)}
+      />
     </div>
   );
 }

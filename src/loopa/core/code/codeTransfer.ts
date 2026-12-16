@@ -1,5 +1,6 @@
 import type { SerializedEditableMesh, Vec3 } from '../mesh/EditableMesh.ts';
 import { PRIMITIVE_LABELS } from '../mesh/primitives.ts';
+import type { CodeGeneratedPart } from './codeGeometryTypes.ts';
 import type {
   LocalGeometryDesign,
   LocalGeometryPart,
@@ -21,6 +22,9 @@ interface LoopaCodeTransferPackage {
   summary: string;
   mesh: SerializedEditableMesh;
   parts: LocalGeometryPart[];
+  language?: 'primitives' | 'json' | 'javascript';
+  proceduralCode?: string;
+  previewParts?: CodeGeneratedPart[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -123,6 +127,22 @@ function isLocalGeometryPart(value: unknown): value is LocalGeometryPart {
   );
 }
 
+function isCodeGeneratedPart(value: unknown): value is CodeGeneratedPart {
+  if (!isRecord(value)) return false;
+  if (
+    typeof value.id !== 'string' ||
+    typeof value.name !== 'string' ||
+    !isSerializedMesh(value.mesh) ||
+    !isRecord(value.transform) ||
+    !isVec3(value.transform.position) ||
+    !isVec3(value.transform.rotation) ||
+    !isVec3(value.transform.scale)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function serializeLoopaCodeModel(
   design: LocalGeometryDesign,
 ): string {
@@ -134,6 +154,13 @@ export function serializeLoopaCodeModel(
     summary: design.summary,
     mesh: design.mesh,
     parts: design.parts,
+    ...(design.language ? { language: design.language } : {}),
+    ...(typeof design.proceduralCode === 'string' && design.proceduralCode.trim()
+      ? { proceduralCode: design.proceduralCode }
+      : {}),
+    ...(Array.isArray(design.previewParts) && design.previewParts.length > 0
+      ? { previewParts: design.previewParts }
+      : {}),
   };
   return JSON.stringify(transfer, null, 2);
 }
@@ -173,12 +200,32 @@ export function parseLoopaCodeModel(source: string): LocalGeometryDesign {
     throw new Error('El nombre del modelo no es válido.');
   }
 
+  const language =
+    value.language === 'javascript' ||
+    value.language === 'json' ||
+    value.language === 'primitives'
+      ? value.language
+      : undefined;
+  const proceduralCode =
+    typeof value.proceduralCode === 'string' && value.proceduralCode.trim()
+      ? value.proceduralCode
+      : undefined;
+  const previewParts =
+    Array.isArray(value.previewParts) &&
+    value.previewParts.length <= 64 &&
+    value.previewParts.every(isCodeGeneratedPart)
+      ? value.previewParts
+      : undefined;
+
   return {
     id: value.id.slice(0, 120),
     name: value.name,
     summary: value.summary.slice(0, 1000),
-    code: JSON.stringify(value, null, 2),
+    code: proceduralCode ?? JSON.stringify(value, null, 2),
     mesh: value.mesh,
     parts: value.parts,
+    ...(language ? { language } : {}),
+    ...(proceduralCode ? { proceduralCode } : {}),
+    ...(previewParts ? { previewParts } : {}),
   };
 }
