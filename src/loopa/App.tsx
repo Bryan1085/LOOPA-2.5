@@ -2691,7 +2691,7 @@ export default function App() {
           break;
         case 'm':
           if (!ctrlHeld && !altHeld && store.workMode === 'edit' && !store.operatorSession) {
-            store.startEditOperator('merge');
+            store.executeMergeVertices();
           }
           break;
         case 'f':
@@ -4200,6 +4200,12 @@ export default function App() {
               onSelectAllObjects={store.selectAllSceneObjects}
               onDeselectAllObjects={store.deselectAllSceneObjects}
               onSelectConnected={store.selectConnectedEditComponents}
+              onExecuteMergeVertices={store.executeMergeVertices}
+              onTriggerKeyboardTransform={(mode) => {
+                if (store.workMode === 'sculpt') return;
+                store.triggerKeyboardTransform(mode);
+                viewportRef.current?.startKeyboardTransform(mode);
+              }}
               onSetSelectedObjectShading={(shading) => {
                 if (store.selectedObject) {
                   store.setObjectShading(store.selectedObject.id, shading);

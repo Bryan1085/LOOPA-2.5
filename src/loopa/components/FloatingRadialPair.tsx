@@ -26,6 +26,10 @@ import {
 import type { CameraPreset } from '../engine/ViewportEngine';
 import type { EditOperatorType } from '../state/useModelerStore';
 import { FloatingRadialMenu } from './FloatingRadialMenu';
+import {
+  ShortcutsRadialMenu,
+  type PhysicalShortcutKey,
+} from './ShortcutsRadialMenu';
 import type { WorkspaceId } from './TopBar';
 import type { UVQuickAccessState, UVWorkspaceHandle } from './UVWorkspace';
 
@@ -128,6 +132,8 @@ interface FloatingRadialPairProps {
   onSelectAllObjects: () => void;
   onDeselectAllObjects: () => void;
   onSelectConnected: () => void;
+  onExecuteMergeVertices?: () => void;
+  onTriggerKeyboardTransform?: (mode: 'move' | 'rotate' | 'scale') => void;
   onSetSelectedObjectShading: (shading: ObjectShadingMode) => void;
 
   // UV context
@@ -249,6 +255,8 @@ export const FloatingRadialPair: React.FC<FloatingRadialPairProps> = ({
   onSelectAllObjects,
   onDeselectAllObjects,
   onSelectConnected,
+  onExecuteMergeVertices,
+  onTriggerKeyboardTransform,
   onSetSelectedObjectShading,
   uvQuickState = null,
   uvActionsRef,
@@ -274,7 +282,7 @@ export const FloatingRadialPair: React.FC<FloatingRadialPairProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const heldModifiersRef = useRef(new Set<TouchModifierKey>());
   const [activeMenu, setActiveMenu] = useState<
-    'barhome' | 'tools' | 'modifiers' | null
+    'barhome' | 'tools' | 'shortcuts' | 'modifiers' | null
   >(null);
 
   const visibleModifierKeys = (
@@ -434,6 +442,7 @@ export const FloatingRadialPair: React.FC<FloatingRadialPairProps> = ({
     onSelectAllObjects,
     onDeselectAllObjects,
     onSelectConnected,
+    onExecuteMergeVertices,
     onSetSelectedObjectShading,
     uvQuickState,
     uvActionsRef,
@@ -511,6 +520,65 @@ export const FloatingRadialPair: React.FC<FloatingRadialPairProps> = ({
             onUpdateCustomPos={(pos) =>
               onUpdateTouchSettings({ floatingMenuCustomPos: pos })
             }
+          />
+
+          <ShortcutsRadialMenu
+            containerRef={containerRef}
+            activeWorkspace={activeWorkspace}
+            workMode={workMode}
+            hasSelectedObject={hasSelectedObject}
+            hasSelectedComponents={hasSelectedComponents}
+            corner={touchSettings.floatingMenuCorner}
+            size={touchSettings.floatingMenuSize}
+            controlledIsOpen={activeMenu === 'shortcuts'}
+            onOpenChange={(open) =>
+              setActiveMenu((prev) =>
+                open ? 'shortcuts' : prev === 'shortcuts' ? null : prev,
+              )
+            }
+            onTriggerShortcut={(key: PhysicalShortcutKey) => {
+              switch (key) {
+                case 'e':
+                  onStartOperator('extrude');
+                  break;
+                case 's':
+                  if (onTriggerKeyboardTransform) {
+                    onTriggerKeyboardTransform('scale');
+                  } else {
+                    onSelectTool('scale');
+                  }
+                  break;
+                case 'r':
+                  if (onTriggerKeyboardTransform) {
+                    onTriggerKeyboardTransform('rotate');
+                  } else {
+                    onSelectTool('rotate');
+                  }
+                  break;
+                case 'g':
+                  if (onTriggerKeyboardTransform) {
+                    onTriggerKeyboardTransform('move');
+                  } else {
+                    onSelectTool('move');
+                  }
+                  break;
+                case 'j':
+                  onConnectVertexPath();
+                  break;
+                case 'i':
+                  onStartOperator('inset');
+                  break;
+                case 'm':
+                  onExecuteMergeVertices?.();
+                  break;
+                case 'l':
+                  onSelectConnected?.();
+                  break;
+                case 'p':
+                  onSeparateSelectedGeometry?.();
+                  break;
+              }
+            }}
           />
         </>
       )}

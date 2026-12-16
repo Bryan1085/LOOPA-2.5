@@ -205,7 +205,7 @@ export function createGeminiCodeGenerationAdapter(
         },
       ];
       const response = await ai.models.generateContent({
-        model: GEMINI_GEOMETRY_MODEL,
+        model: getGeminiModelName(),
         contents,
         config: {
           systemInstruction: SYSTEM_INSTRUCTION,

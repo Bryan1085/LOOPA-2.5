@@ -164,6 +164,7 @@ export interface FloatingRadialMenuProps {
   onStartOperator: (type: EditOperatorType) => void;
   onFillSelection: () => void;
   onConnectVertexPath: () => void;
+  onExecuteMergeVertices?: () => void;
   onRecalculateOutside: () => void;
   onFlipNormals: () => void;
   onQuickDissolve: () => void;
@@ -315,6 +316,7 @@ export const FloatingRadialMenu: React.FC<FloatingRadialMenuProps> = ({
   onStartOperator,
   onFillSelection,
   onConnectVertexPath,
+  onExecuteMergeVertices,
   onRecalculateOutside,
   onFlipNormals,
   onQuickDissolve,

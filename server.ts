@@ -46,16 +46,16 @@ export async function createLoopaServer(): Promise<ReturnType<typeof createHttpS
   const projectSync = createProjectSyncServer({
     createCompanionPairing: companionBridge.createPairingForSession,
   });
-  const codeAi = getAiClient();
   await Promise.all([companionBridge.ready, projectSync.ready]);
   app.use('/api/companion', companionBridge.router);
   app.use('/api/project-sync', projectSync.router);
   app.use(express.json({ limit: '8mb' }));
   app.use(
     '/api/code',
-    createCodeGenerationRouter(
-      codeAi ? createGeminiCodeGenerationAdapter(codeAi) : undefined,
-    ),
+    createCodeGenerationRouter(() => {
+      const codeAi = getAiClient();
+      return codeAi ? createGeminiCodeGenerationAdapter(codeAi) : undefined;
+    }),
   );
   app.use('/api/nodes/assistant', createNodeAssistantRouter());
   app.use('/api/ai/generate-geometry', createGeometryAiRouter());

@@ -99,7 +99,7 @@ export function createGeometryAiRouter(aiClient?: GoogleGenAI) {
     const configured = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim());
     res.json({
       configured,
-      model: GEMINI_GEOMETRY_MODEL,
+      model: getGeminiModelName(),
     });
   });
 
@@ -182,7 +182,7 @@ export function createGeometryAiRouter(aiClient?: GoogleGenAI) {
 
     try {
       const response = await ai.models.generateContent({
-        model: GEMINI_GEOMETRY_MODEL,
+        model: getGeminiModelName(),
         contents: userMessage,
         config: {
           systemInstruction: SYSTEM_INSTRUCTION,
@@ -272,11 +272,19 @@ export function createGeometryAiRouter(aiClient?: GoogleGenAI) {
       });
     } catch (error) {
       console.error('LOOPA Geometry AI error:', error);
+      const rawMessage = error instanceof Error ? error.message : '';
+      let message = rawMessage
+        ? `Error al generar geometría con IA: ${rawMessage}`
+        : 'No se pudo generar la geometría con IA.';
+      if (/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(rawMessage)) {
+        message =
+          'La clave GEMINI_API_KEY es inválida o no tiene permisos. Verifica tu clave en Settings > Secrets.';
+      } else if (/RESOURCE_EXHAUSTED|429|quota/i.test(rawMessage)) {
+        message =
+          'Se agotó la cuota de la API de Gemini (429). Revisa tu plan o espera un momento.';
+      }
       res.status(502).json({
-        error:
-          error instanceof Error
-            ? `Error al generar geometría con IA: ${error.message}`
-            : 'No se pudo generar la geometría con IA.',
+        error: message,
       });
     }
   });

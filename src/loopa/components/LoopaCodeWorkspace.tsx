@@ -903,7 +903,11 @@ export function LoopaCodeWorkspace({
                     {activeChat?.title ?? 'Chat local'}
                   </h2>
                   <p className="mt-0.5 truncate text-[10px] text-slate-500">
-                    Generación por reglas locales · sin Gemini
+                    {codeApiAvailable
+                      ? 'Conectado con Gemini IA en el servidor'
+                      : codeApiAvailable === false
+                        ? 'Sin GEMINI_API_KEY en el servidor · modo local'
+                        : 'Comprobando conexión con Gemini…'}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">

@@ -25,12 +25,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+export type CodeGenerationAdapterProvider =
+  | CodeGenerationAdapter
+  | (() => CodeGenerationAdapter | undefined);
+
 export function createCodeGenerationRouter(
-  adapter?: CodeGenerationAdapter,
+  adapterOrProvider?: CodeGenerationAdapterProvider,
 ): express.Router {
   const router = express.Router();
+  const resolveAdapter = (): CodeGenerationAdapter | undefined =>
+    typeof adapterOrProvider === 'function'
+      ? adapterOrProvider()
+      : adapterOrProvider;
 
   router.get('/status', (_req, res) => {
+    const adapter = resolveAdapter();
     res.json({
       available: Boolean(adapter),
       provider: adapter ? adapter.name ?? 'configured' : 'not_configured',
@@ -39,10 +48,12 @@ export function createCodeGenerationRouter(
   });
 
   router.post('/generate', async (req, res) => {
+    const adapter = resolveAdapter();
     if (!adapter) {
       res.status(503).json({
         code: 'AI_PROVIDER_NOT_CONFIGURED',
-        error: 'El proveedor de LOOPA CODE todavía no está configurado.',
+        error:
+          'Gemini no está conectado: falta configurar GEMINI_API_KEY en Settings > Secrets (o en .env en el servidor).',
       });
       return;
     }
@@ -114,9 +125,24 @@ export function createCodeGenerationRouter(
       res.json({ model: serializeLoopaCodeModel(model) });
     } catch (generationError) {
       console.error('LOOPA CODE generation failed:', generationError);
+      const rawMessage =
+        generationError instanceof Error ? generationError.message : '';
+      let errorMessage =
+        'El servicio no pudo generar un paquete de modelo válido.';
+      if (/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(rawMessage)) {
+        errorMessage =
+          'La clave GEMINI_API_KEY es inválida o no tiene permisos. Verifica tu clave en Settings > Secrets.';
+      } else if (/RESOURCE_EXHAUSTED|429|quota/i.test(rawMessage)) {
+        errorMessage =
+          'Se agotó la cuota de la API de Gemini (429). Revisa tu plan o espera un momento.';
+      } else if (/NOT_FOUND|404/i.test(rawMessage)) {
+        errorMessage = `El modelo de Gemini configurado no está disponible: ${rawMessage}`;
+      } else if (rawMessage) {
+        errorMessage = rawMessage;
+      }
       res.status(502).json({
         code: 'AI_GENERATION_FAILED',
-        error: 'El servicio no pudo generar un paquete de modelo válido.',
+        error: errorMessage,
       });
     }
   });

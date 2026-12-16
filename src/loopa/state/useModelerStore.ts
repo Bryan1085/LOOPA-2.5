@@ -9175,6 +9175,74 @@ export function useModelerStore() {
     workMode,
   ]);
 
+  const executeMergeVertices = useCallback(() => {
+    if (!selectedObject || workMode !== 'edit') return;
+    if (isProceduralObject(selectedObject, activeObjects)) {
+      showToast(PROCEDURAL_PROTECTED_NOTICE);
+      return;
+    }
+    if (selectedObject.locked) {
+      showToast('El objeto está bloqueado');
+      return;
+    }
+    const mesh = EditableMesh.fromJSON(selectedObject.mesh);
+    const vertIds = mesh.getVertexIdsFromSelection(
+      editSelectionMode,
+      selectedComponentIds,
+    );
+    if (vertIds.size < 2) {
+      showToast('Selecciona al menos 2 vértices para fusionar');
+      return;
+    }
+    setOperatorSession(null);
+    const mRes = mergeVerticesMesh(
+      mesh,
+      editSelectionMode,
+      selectedComponentIds,
+      { mode: 'center' },
+    );
+    if (mRes.error || mRes.mergedCount === 0) {
+      showToast(mRes.error ?? 'No se pudieron fusionar los vértices');
+      return;
+    }
+    pushHistory(makeSnapshot());
+    mRes.mesh.clearCustomNormals();
+    mRes.mesh.rebuildIndices();
+    const updated = mRes.mesh.toJSON();
+    markTimelapseOp('merge_vertices', 'Fusionar vértices (M)');
+    setProject((p) =>
+      updateActiveScene(p, (scene) => {
+        const updatedScene: SceneData = {
+          ...scene,
+          objects: scene.objects.map((o) =>
+            o.id === selectedObject.id ? { ...o, mesh: updated } : o,
+          ),
+        };
+        return applyObjectVersionsAndSyncProcedural(
+          updatedScene,
+          [selectedObject.id],
+          { geometry: true },
+          p.materials ?? projectMaterials,
+        ).nextScene;
+      }),
+    );
+    setSelectedComponentIds(mRes.nextSelectedIds);
+    setHasUnsavedChanges(true);
+    setMeshRevision((r) => r + 1);
+    showToast(`${mRes.mergedCount} vértice(s) fusionado(s) en el centro`);
+  }, [
+    activeObjects,
+    editSelectionMode,
+    makeSnapshot,
+    markTimelapseOp,
+    projectMaterials,
+    pushHistory,
+    selectedComponentIds,
+    selectedObject,
+    showToast,
+    workMode,
+  ]);
+
   const executeQuickDissolve = useCallback(() => {
     const action: DeleteActionType =
       editSelectionMode === 'vertex'
@@ -10005,6 +10073,7 @@ export function useModelerStore() {
     convertSelectedNgonsToQuads,
     executeFillSelection,
     executeConnectVertexPath,
+    executeMergeVertices,
     executeQuickDissolve,
     executeRecalculateOutside,
     executeFlipNormals,
