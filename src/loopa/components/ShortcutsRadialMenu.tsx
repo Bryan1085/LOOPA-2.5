@@ -16,25 +16,32 @@ export type PhysicalShortcutKey =
   | 'i'
   | 'm'
   | 'l'
-  | 'p';
+  | 'p'
+  | 'a'
+  | 'h'
+  | 'd';
 
 interface ShortcutSlotDef {
   key: PhysicalShortcutKey;
+  action: 'extrude' | 'scale' | 'rotate' | 'move' | 'connect' | 'inset' | 'merge' | 'linked' | 'separate' | 'select_all' | 'hide_toggle' | 'duplicate';
   badge: string;
   label: string;
   editOnly?: boolean;
 }
 
 const SHORTCUT_SLOTS: ShortcutSlotDef[] = [
-  { key: 'e', badge: 'E', label: 'Extruir', editOnly: true },
-  { key: 's', badge: 'S', label: 'Escalar' },
-  { key: 'r', badge: 'R', label: 'Rotar' },
-  { key: 'g', badge: 'G', label: 'Mover' },
-  { key: 'j', badge: 'J', label: 'Conectar', editOnly: true },
-  { key: 'i', badge: 'I', label: 'Inset', editOnly: true },
-  { key: 'm', badge: 'M', label: 'Unir', editOnly: true },
-  { key: 'l', badge: 'L', label: 'Linked', editOnly: true },
-  { key: 'p', badge: 'P', label: 'Separar', editOnly: true },
+  { key: 'e', action: 'extrude', badge: 'E', label: 'Extruir', editOnly: true },
+  { key: 's', action: 'scale', badge: 'S', label: 'Escalar' },
+  { key: 'r', action: 'rotate', badge: 'R', label: 'Rotar' },
+  { key: 'g', action: 'move', badge: 'G', label: 'Mover' },
+  { key: 'j', action: 'connect', badge: 'J', label: 'Conectar', editOnly: true },
+  { key: 'i', action: 'inset', badge: 'I', label: 'Inset', editOnly: true },
+  { key: 'm', action: 'merge', badge: 'M', label: 'Unir', editOnly: true },
+  { key: 'l', action: 'linked', badge: 'L', label: 'Linked', editOnly: true },
+  { key: 'p', action: 'separate', badge: 'P', label: 'Separar', editOnly: true },
+  { key: 'a', action: 'select_all', badge: 'A', label: 'Seleccionar todo', editOnly: false },
+  { key: 'h', action: 'hide_toggle', badge: 'H', label: 'Ocultar / Mostrar', editOnly: false },
+  { key: 'd', action: 'duplicate', badge: 'D', label: 'Duplicar', editOnly: false },
 ];
 
 const SIZE_PX: Record<FloatingMenuSize, number> = {
@@ -97,6 +104,14 @@ export interface ShortcutsRadialMenuProps {
   controlledIsOpen: boolean;
   onOpenChange: (open: boolean) => void;
   onTriggerShortcut: (key: PhysicalShortcutKey) => void;
+  visibleModifierKeys?: Array<'shift' | 'ctrl' | 'alt'>;
+  effectiveModifiers?: { shift: boolean; ctrl: boolean; alt: boolean };
+  screenModifiers?: { shift: boolean; ctrl: boolean; alt: boolean };
+  isHoldMode?: boolean;
+  onSetModifier?: (key: 'shift' | 'ctrl' | 'alt', active: boolean) => void;
+  onToggleModifier?: (key: 'shift' | 'ctrl' | 'alt') => void;
+  onReleaseAllModifiers?: () => void;
+  shortcutBindings?: Record<'extrude' | 'scale' | 'rotate' | 'move' | 'connect' | 'inset' | 'merge' | 'linked' | 'separate' | 'select_all' | 'hide_toggle' | 'duplicate', string>;
 }
 
 export const ShortcutsRadialMenu: React.FC<ShortcutsRadialMenuProps> = ({
@@ -110,6 +125,14 @@ export const ShortcutsRadialMenu: React.FC<ShortcutsRadialMenuProps> = ({
   controlledIsOpen,
   onOpenChange,
   onTriggerShortcut,
+  visibleModifierKeys = [],
+  effectiveModifiers,
+  screenModifiers,
+  isHoldMode = false,
+  onSetModifier,
+  onToggleModifier,
+  onReleaseAllModifiers,
+  shortcutBindings,
 }) => {
   const [viewportSize, setViewportSize] = useState({ width: 800, height: 600 });
   const [customPos, setCustomPos] = useState<{ xPct: number; yPct: number } | null>(
@@ -342,6 +365,8 @@ export const ShortcutsRadialMenu: React.FC<ShortcutsRadialMenuProps> = ({
             />
 
             {SHORTCUT_SLOTS.map((slot, idx) => {
+              const configuredKey = shortcutBindings?.[slot.action] || slot.badge;
+              const displayKey = configuredKey.length === 1 ? configuredKey.toUpperCase() : configuredKey;
               const angle =
                 -Math.PI / 2 + (idx / SHORTCUT_SLOTS.length) * Math.PI * 2;
               const ix = Math.cos(angle) * effectiveRadius;
@@ -359,7 +384,7 @@ export const ShortcutsRadialMenu: React.FC<ShortcutsRadialMenuProps> = ({
                     onOpenChange(false);
                   }}
                   style={{ left: ix, top: iy }}
-                  title={`Tecla ${slot.badge}: ${slot.label}`}
+                  title={`Tecla ${displayKey}: ${slot.label}`}
                   className={`absolute -translate-x-1/2 -translate-y-1/2 w-[66px] h-[58px] rounded-xl border shadow-lg flex flex-col items-center justify-center gap-1 px-1 transition-transform duration-150 active:scale-95 touch-manipulation ${
                     disabled
                       ? 'bg-[#1a1c22] border-[#2c303a] text-[#6b7280] opacity-45 cursor-not-allowed'
@@ -367,7 +392,7 @@ export const ShortcutsRadialMenu: React.FC<ShortcutsRadialMenuProps> = ({
                   }`}
                 >
                   <span className="w-6 h-6 rounded-md bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 font-mono text-xs font-extrabold flex items-center justify-center">
-                    {slot.badge}
+                    {displayKey}
                   </span>
                   <span className="text-[10px] font-semibold leading-none tracking-tight truncate max-w-[60px]">
                     {slot.label}
@@ -377,15 +402,65 @@ export const ShortcutsRadialMenu: React.FC<ShortcutsRadialMenuProps> = ({
             })}
 
             <div className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onOpenChange(false)}
-                style={{ width: btnSize, height: btnSize }}
-                className="rounded-full bg-[#242832] hover:bg-[#2d323e] border-2 border-cyan-400/75 text-[#f3f4f6] shadow-xl flex items-center justify-center transition-colors touch-manipulation"
-                aria-label="Cerrar menú radial de teclas"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              {visibleModifierKeys.length > 0 && (
+                <div className="relative mb-1 h-[116px] w-[116px] rounded-full border border-violet-400/35 bg-[#181a20]/95 shadow-xl">
+                  {visibleModifierKeys.map((key) => {
+                    const active = effectiveModifiers?.[key] ?? false;
+                    const latched = screenModifiers?.[key] ?? false;
+                    const label = key.toUpperCase();
+                    const position =
+                      key === 'shift'
+                        ? 'left-1/2 top-1 -translate-x-1/2'
+                        : key === 'ctrl'
+                          ? 'bottom-1 left-1'
+                          : 'bottom-1 right-1';
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        data-testid={`shortcuts-radial-modifier-${key}`}
+                        aria-pressed={active}
+                        aria-label={label}
+                        title={`${label} (${isHoldMode ? 'Mantener pulsado' : 'Tocar para activar/desactivar'})`}
+                        onPointerDown={(event) => {
+                          event.stopPropagation();
+                          if (isHoldMode) onSetModifier?.(key, true);
+                        }}
+                        onPointerUp={(event) => {
+                          event.stopPropagation();
+                          if (isHoldMode) onSetModifier?.(key, false);
+                        }}
+                        onPointerCancel={(event) => {
+                          event.stopPropagation();
+                          if (isHoldMode) onSetModifier?.(key, false);
+                        }}
+                        onClick={() => {
+                          if (!isHoldMode) onToggleModifier?.(key);
+                        }}
+                        className={`absolute ${position} h-8 w-10 rounded-full border text-[9px] font-bold transition-colors ${
+                          active
+                            ? key === 'shift'
+                              ? 'border-[#5ecd6e] bg-[#16261a] text-[#7def8e]'
+                              : key === 'ctrl'
+                                ? 'border-[#38bdf8] bg-[#112738] text-[#7dd3fc]'
+                                : 'border-[#a78bfa] bg-[#221a35] text-[#ddd6fe]'
+                            : 'border-[#343947] bg-[#20232b] text-[#cbd5e1]'
+                        } ${latched ? 'ring-1 ring-white/35' : ''}`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => onOpenChange(false)}
+                    className="absolute left-1/2 top-1/2 h-9 w-9 -translate-x-1/2 -translate-y-1/2 rounded-full border border-cyan-400/75 bg-[#242832] text-[#f3f4f6] shadow-xl flex items-center justify-center transition-colors touch-manipulation"
+                    aria-label="Cerrar menú radial de teclas"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>

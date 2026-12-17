@@ -1986,6 +1986,73 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 )}
               </div>
 
+              {/* Radial Shortcut Key Bindings */}
+              <div className="rounded-lg bg-[#15171c] border border-[#2b2e36] p-3 space-y-3">
+                <div>
+                  <div className="text-xs font-semibold text-[#eceef2]">
+                    Teclas del menú flotante radial
+                  </div>
+                  <div className="mt-1 text-[11px] leading-tight text-[#8e95a2]">
+                    Elige una tecla normal o numérica para cada acción del menú TECLAS.
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {([
+                    ['extrude', 'Extruir'],
+                    ['scale', 'Escalar'],
+                    ['rotate', 'Rotar'],
+                    ['move', 'Mover'],
+                    ['connect', 'Conectar'],
+                    ['inset', 'Inset'],
+                    ['merge', 'Unir'],
+                    ['linked', 'Linked'],
+                    ['separate', 'Separar'],
+                    ['select_all', 'Seleccionar todo'],
+                    ['hide_toggle', 'Ocultar / Mostrar'],
+                    ['duplicate', 'Duplicar'],
+                  ] as const).map(([action, label]) => (
+                    <label
+                      key={action}
+                      className="flex items-center justify-between gap-2 rounded-md border border-[#303541] bg-[#1c1f26] px-2 py-1.5"
+                    >
+                      <span className="text-[10px] font-medium text-[#cbd5e1]">{label}</span>
+                      <input
+                        aria-label={`Tecla ${label}`}
+                        value={settings.touch.shortcutBindings?.[action] ?? ''}
+                        maxLength={1}
+                        onChange={(event) => {
+                          const raw = event.target.value
+                            .trim()
+                            .toLowerCase()
+                            .replace(/[^a-z0-9]/g, '')
+                            .slice(-1);
+                          onUpdateTouchSettings({
+                            shortcutBindings: {
+                              ...(settings.touch.shortcutBindings ?? {
+                                extrude: 'e',
+                                scale: 's',
+                                rotate: 'r',
+                                move: 'g',
+                                connect: 'j',
+                                inset: 'i',
+                                merge: 'm',
+                                linked: 'l',
+                                separate: 'p',
+                                select_all: 'a',
+                                hide_toggle: 'h',
+                                duplicate: 'd',
+                              }),
+                              [action]: raw,
+                            },
+                          });
+                        }}
+                        className="h-8 w-10 rounded border border-[#3a4050] bg-[#111317] text-center text-xs font-bold text-[#5ecd6e] outline-none focus:border-[#5ecd6e]"
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+
               {/* Modular Touch Modifiers Section */}
               <div className="space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-[#eceef2]">

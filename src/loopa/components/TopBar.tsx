@@ -87,7 +87,6 @@ interface TopBarProps {
   projection: CameraProjection;
   showLiner: boolean;
   sceneStats?: SceneStatsInfo;
-  onOpenAiAdvisor?: () => void;
   pwaInstallButton?: React.ReactNode;
   demoMode?: boolean;
   onReturnToGallery: () => void;
@@ -185,7 +184,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleLiner,
   onOpenApp,
   activeAppId,
-  onOpenAiAdvisor,
   pwaInstallButton,
   connectedCompanionCount = 0,
   onOpenConnectedDevices,
@@ -385,66 +383,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             </nav>
           </div>
 
-          {/* Right: Discreet Project Name + Save Status + Quick Hide */}
+          {/* Right: Quick actions */}
           <div className="flex items-center gap-1.5 shrink-0">
-            {activeAppId && (
-              <span
-                className="hidden lg:flex items-center gap-1.5 text-xs font-semibold text-foreground shrink-0"
-                title={`Aplicación activa: ${LOOPA_APPS[activeAppId].name}`}
-              >
-                <LoopaAppIcon appId={activeAppId} className="w-3.5 h-3.5" />
-                {LOOPA_APPS[activeAppId].name}
-              </span>
-            )}
-
-            <span
-              className="hidden md:inline text-xs font-semibold text-[#d1d5db] truncate max-w-[160px]"
-              title={projectName}
-            >
-              {projectName}
-            </span>
-
-            <button
-              type="button"
-              onClick={onSaveProject}
-              title={
-                saveStatus === 'error'
-                  ? lastSaveError ?? 'Error al guardar'
-                  : 'Guardar proyecto ahora (Ctrl+S)'
-              }
-              className={`hidden sm:flex min-h-[32px] px-2 rounded-md text-[11px] font-medium items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                saveStatus === 'error'
-                  ? 'bg-[#331e22] text-[#fca5a5] border border-[#5c2c33]'
-                  : saveStatus === 'saving'
-                    ? 'text-[#cbd5e1] bg-[#22252d]'
-                    : saveStatus === 'unsaved' || hasUnsavedChanges
-                      ? 'text-[#5ecd6e] hover:bg-[#252932]'
-                      : 'text-[#8e95a2] hover:bg-[#22252d] hover:text-[#e4e6eb]'
-              }`}
-            >
-              {saveStatus === 'saving' ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#5ecd6e]" />
-                  <span>Guardando...</span>
-                </>
-              ) : saveStatus === 'error' ? (
-                <>
-                  <AlertCircle className="w-3.5 h-3.5" />
-                  <span>Error</span>
-                </>
-              ) : saveStatus === 'unsaved' || hasUnsavedChanges ? (
-                <>
-                  <Save className="w-3.5 h-3.5" />
-                  <span>Sin guardar</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-3.5 h-3.5 text-[#34d399]" />
-                  <span>Guardado</span>
-                </>
-              )}
-            </button>
-
             <button
               type="button"
               data-testid="barhome-liner-toggle-btn"
@@ -491,18 +431,6 @@ export const TopBar: React.FC<TopBarProps> = ({
               >
                 <Link2 className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden xl:inline">Sincronizar</span>
-              </button>
-            )}
-
-            {onOpenAiAdvisor && (
-              <button
-                type="button"
-                onClick={onOpenAiAdvisor}
-                title="LOOPA AI Advisor — Sugerencias de herramientas y flujo con IA"
-                className="min-h-[36px] px-2.5 rounded-md border border-[#5ecd6e]/50 bg-[#162219] hover:bg-[#1e2f23] text-[#5ecd6e] font-semibold text-[11px] flex items-center gap-1.5 transition-colors shadow-sm touch-manipulation"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-[#fbbf24]" />
-                <span className="hidden sm:inline">AI Advisor</span>
               </button>
             )}
 

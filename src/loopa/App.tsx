@@ -39,10 +39,6 @@ import { SculptQuickSlidersBar } from './components/SculptQuickSlidersBar';
 import { SettingsModal, SettingsTabId } from './components/SettingsModal';
 import { TimelapseModal } from './components/TimelapseModal';
 import { SceneStatsInfo, TopBar, WorkspaceId } from './components/TopBar';
-import {
-  LoopaAiAdvisorModal,
-  type AdvisorModalTab,
-} from './components/LoopaAiAdvisorModal';
 import { LoopaCodeWorkspace } from './components/LoopaCodeWorkspace';
 import { LearnedModelsModal } from './components/LearnedModelsModal';
 import { TutorialFloatingHud } from './components/academy/TutorialFloatingHud';
@@ -214,6 +210,10 @@ export default function App() {
     updateToolbarPrefs((prev) => ({
       ...prev,
       barhomeVisible: !prev.barhomeVisible,
+      leftToolbarMode:
+        prev.barhomeVisible ? 'hidden' : prev.leftToolbarMode === 'hidden'
+          ? 'expanded'
+          : prev.leftToolbarMode,
     }));
   }, [updateToolbarPrefs]);
 
@@ -262,9 +262,6 @@ export default function App() {
     useState<ProjectModalMode | null>(null);
   const [settingsModalTab, setSettingsModalTab] =
     useState<SettingsTabId | null>(null);
-  const [aiAdvisorOpen, setAiAdvisorOpen] = useState(false);
-  const [aiAdvisorInitialTab, setAiAdvisorInitialTab] =
-    useState<AdvisorModalTab>('geometry');
   const [codeWorkspaceOpen, setCodeWorkspaceOpen] = useState(false);
   const firebaseAuth = useFirebaseAuth();
   const [galleryDbModalOpen, setGalleryDbModalOpen] = useState(false);
@@ -1820,6 +1817,22 @@ export default function App() {
               return { ok: true, message: 'Conectados seleccionados (L)' };
             }
             break;
+          case 'd':
+            if (store.workMode === 'edit') {
+              store.duplicateSelectedEditComponents();
+              return { ok: true, message: 'Selección duplicada (D)' };
+            }
+            store.duplicateSelectedObject();
+            return { ok: true, message: 'Objeto duplicado (D)' };
+          case 'h':
+            if (store.workMode === 'edit') {
+              if (store.selectedComponentIds.size > 0) store.hideSelectedEditComponents();
+              else store.unhideAllEditComponents();
+            } else if (store.workMode === 'object') {
+              if (store.selectedObjectIds.size > 0) store.hideSelectedObjects();
+              else store.unhideAllObjects();
+            }
+            return { ok: true, message: 'Visibilidad cambiada (H)' };
           case 'a':
             if (ctrlHeld || store.operatorSession) break;
             if (altHeld) {
@@ -2899,7 +2912,52 @@ export default function App() {
         return;
       }
 
-      switch (e.key.toLowerCase()) {
+      const customShortcuts = store.settings.touch.shortcutBindings;
+      const pressedKey = e.key.toLowerCase();
+      if (!ctrlHeld && !altHeld && !shiftHeld && !e.repeat && customShortcuts) {
+        const action = (Object.keys(customShortcuts) as Array<keyof typeof customShortcuts>)
+          .find((key) => customShortcuts[key].toLowerCase() === pressedKey);
+        if (action) {
+          e.preventDefault();
+          if (action === 'extrude') store.startEditOperator('extrude');
+          if (action === 'scale') {
+            numericTransformRef.current = { mode: 'scale', axis: null, value: '' };
+            viewportRef.current?.startKeyboardTransform('scale');
+          }
+          if (action === 'rotate') {
+            numericTransformRef.current = { mode: 'rotate', axis: null, value: '' };
+            viewportRef.current?.startKeyboardTransform('rotate');
+          }
+          if (action === 'move') {
+            numericTransformRef.current = { mode: 'move', axis: null, value: '' };
+            viewportRef.current?.startKeyboardTransform('move');
+          }
+          if (action === 'inset') store.startEditOperator('inset');
+          if (action === 'merge') store.startEditOperator('merge');
+          if (action === 'connect') store.executeConnectVertexPath();
+          if (action === 'separate') store.executeContextualDelete('delete_only_faces');
+          if (action === 'select_all') {
+            if (store.workMode === 'edit') store.selectAllEditComponents();
+            else if (store.workMode === 'object') store.selectAllSceneObjects();
+          }
+          if (action === 'hide_toggle') {
+            if (store.workMode === 'edit') {
+              if (store.selectedComponentIds.size > 0) store.hideSelectedEditComponents();
+              else store.unhideAllEditComponents();
+            } else if (store.workMode === 'object') {
+              if (store.selectedObjectIds.size > 0) store.hideSelectedObjects();
+              else store.unhideAllObjects();
+            }
+          }
+          if (action === 'duplicate') {
+            if (store.workMode === 'edit') store.duplicateSelectedEditComponents();
+            else store.duplicateSelectedObject();
+          }
+          return;
+        }
+      }
+
+      switch (pressedKey) {
         case 'tab':
           if (!ctrlHeld && !altHeld) {
             e.preventDefault();
@@ -3674,10 +3732,6 @@ export default function App() {
           onOpenApp={(appId) => {
             void handleShareWithEcosystem(appId);
           }}
-          onOpenAiAdvisor={() => {
-            setAiAdvisorInitialTab('geometry');
-            setAiAdvisorOpen(true);
-          }}
           connectedCompanionCount={companionBridge.connectedDevicesCount}
           onSyncProject={() => setProjectSyncMode('host')}
           onOpenConnectedDevices={handleOpenConnectedDevices}
@@ -3692,6 +3746,7 @@ export default function App() {
           <WorkspaceQuickControls
             activeAppId={activeAppId}
             toolbarMode={toolbarPrefs.leftToolbarMode}
+            barhomeVisible={toolbarPrefs.barhomeVisible}
             toolbarControlsId={
               activeAppId === 'uvs'
                 ? 'uv-workspace-toolbar'
@@ -4882,29 +4937,6 @@ export default function App() {
         />
       )}
 
-      <LoopaAiAdvisorModal
-        isOpen={aiAdvisorOpen}
-        onClose={() => setAiAdvisorOpen(false)}
-        selectedObject={store.selectedObject}
-        workMode={store.workMode}
-        activeAppId={activeAppId}
-        sceneObjects={store.renderedObjects}
-        initialTab={aiAdvisorInitialTab}
-        academyProgress={academyProgress}
-        activeTutorialId={activeTutorialId}
-        onStartTutorial={handleStartTutorial}
-        onOpenInLoopaCode={(lang, generatedCode) => {
-          setCodeLanguage(lang);
-          setCodeSource(generatedCode);
-          setCodePreviewVisible(true);
-          handleLaunchAppFromEcosystem('code');
-        }}
-        onCommitGeneratedGeometry={(result) => {
-          store.commitCodeGeneratedObjects(result.parts, result.title);
-          setCodePreviewVisible(false);
-        }}
-      />
-
       {activeTutorial && activeView !== 'gallery' && (
         <>
           <TutorialSpotlightOverlay
@@ -4936,8 +4968,6 @@ export default function App() {
             onOpenAcademyLibrary={() => {
               setTutorialCompletedScreen(false);
               setActiveTutorialId(null);
-              setAiAdvisorInitialTab('academy');
-              setAiAdvisorOpen(true);
             }}
           />
         </>

@@ -9,6 +9,7 @@ import { COMPONENT_MODE_OPTIONS } from './LeftToolSidebar';
 interface WorkspaceQuickControlsProps {
   activeAppId: LoopaAppId;
   toolbarMode: LeftToolbarDisplayMode;
+  barhomeVisible?: boolean;
   toolbarControlsId: string;
   workMode: WorkMode;
   canEdit: boolean;
@@ -36,6 +37,7 @@ function getWorkModeForApp(
 export const WorkspaceQuickControls: React.FC<WorkspaceQuickControlsProps> = ({
   activeAppId,
   toolbarMode,
+  barhomeVisible = true,
   toolbarControlsId,
   workMode,
   canEdit,
@@ -83,7 +85,11 @@ export const WorkspaceQuickControls: React.FC<WorkspaceQuickControlsProps> = ({
     <div
       data-testid="workspace-quick-controls"
       onPointerDown={(event) => event.stopPropagation()}
-      style={{ top: 'calc(62px + env(safe-area-inset-top, 0px))' }}
+      style={{
+        top: barhomeVisible
+          ? 'calc(62px + env(safe-area-inset-top, 0px))'
+          : 'calc(12px + env(safe-area-inset-top, 0px))',
+      }}
       className="fixed left-2 z-30 flex flex-wrap items-center gap-1.5 max-w-[calc(100vw-136px)] pointer-events-none"
     >
       <button

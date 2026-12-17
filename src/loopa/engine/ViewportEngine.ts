@@ -183,6 +183,7 @@ export interface ViewportCallbacks {
     additive: boolean,
     addOnly?: boolean,
     ctrl?: boolean,
+    alt?: boolean,
   ) => void;
   onBoxSelectComponents?: (ids: string[], additive: boolean) => void;
   onBoxSelectOverlayChange?: (overlay: BoxSelectOverlayState | null) => void;
@@ -374,7 +375,7 @@ export class ViewportEngine {
   private editOverlayGroup = new THREE.Group();
   private editAllEdgesLine: THREE.LineSegments;
   private editSelectedEdgesLine: LineSegments2;
-  private editSeamEdgesLine: THREE.LineSegments;
+  private editSeamEdgesLine: LineSegments2;
   private slideGuideLines: THREE.LineSegments;
   private editSeamEdgeBars: THREE.InstancedMesh;
   private loopCutPreviewBars: THREE.InstancedMesh;
@@ -724,13 +725,22 @@ export class ViewportEngine {
     );
     this.editSelectedEdgesLine.renderOrder = 5;
 
-    this.editSeamEdgesLine = new THREE.LineSegments(
-      new THREE.BufferGeometry(),
-      new THREE.LineBasicMaterial({
-        color: 0xff2e63,
-        depthTest: false,
-        depthWrite: false,
-      }),
+    const seamEdgesMaterial = new LineMaterial({
+      color: 0xff2e63,
+      linewidth: 1.35,
+      transparent: true,
+      opacity: 0.98,
+      depthTest: false,
+      depthWrite: false,
+      worldUnits: false,
+    });
+    seamEdgesMaterial.resolution.set(
+      this.container.clientWidth || 1,
+      this.container.clientHeight || 1,
+    );
+    this.editSeamEdgesLine = new LineSegments2(
+      new LineSegmentsGeometry(),
+      seamEdgesMaterial,
     );
     this.editSeamEdgesLine.renderOrder = 5;
 
@@ -1079,7 +1089,8 @@ export class ViewportEngine {
         const shiftActive = effective.shift || shiftKey;
         const additive = Boolean(this.settings?.multiSelectTouch) || shiftActive;
         const ctrlActive = effective.ctrl;
-        this.performTapSelection(clientX, clientY, pointerType, additive, false, ctrlActive);
+        const altActive = effective.alt;
+        this.performTapSelection(clientX, clientY, pointerType, additive, false, ctrlActive, altActive);
       },
       onAltTap: (clientX, clientY, pointerType) => {
         if (this.workMode === 'edit') {
@@ -1090,7 +1101,7 @@ export class ViewportEngine {
             pointerType,
           );
           if (componentId) {
-            this.callbacks.onSelectConnectedComponent?.(componentId);
+            this.performTapSelection(clientX, clientY, pointerType, false, false, false, true);
           }
           return;
         }
@@ -2654,6 +2665,7 @@ export class ViewportEngine {
     additive: boolean,
     addOnly = false,
     ctrl = false,
+    alt = false,
   ): void {
     if (this.workMode === 'sculpt') return;
     if (this.workMode === 'object') {
@@ -2669,7 +2681,7 @@ export class ViewportEngine {
         this.callbacks.onPickLoopCutEdge(hitCompId);
       }
     } else {
-      this.callbacks.onSelectComponent(hitCompId, additive, addOnly, ctrl);
+      this.callbacks.onSelectComponent(hitCompId, additive, addOnly, ctrl, alt);
     }
   }
 
@@ -6589,8 +6601,8 @@ export class ViewportEngine {
         }
       }
     }
-    const seamGeo = new THREE.BufferGeometry();
-    seamGeo.setAttribute('position', new THREE.Float32BufferAttribute(seamCoords, 3));
+    const seamGeo = new LineSegmentsGeometry();
+    seamGeo.setPositions(seamCoords);
     this.editSeamEdgesLine.geometry.dispose();
     this.editSeamEdgesLine.geometry = seamGeo;
     this.editSeamEdgesLine.visible = seamCoords.length > 0;
@@ -6629,9 +6641,9 @@ export class ViewportEngine {
         _mat4A.compose(mid, _quat, scaleVec);
         this.editSeamEdgeBars.setMatrixAt(idx, _mat4A);
       });
-      this.editSeamEdgeBars.count = seamEdgePairs.length;
+      this.editSeamEdgeBars.count = 0;
       this.editSeamEdgeBars.instanceMatrix.needsUpdate = true;
-      this.editSeamEdgeBars.visible = true;
+      this.editSeamEdgeBars.visible = false;
     } else {
       this.editSeamEdgeBars.count = 0;
       this.editSeamEdgeBars.visible = false;
@@ -7211,6 +7223,8 @@ export class ViewportEngine {
 
     this.renderer.setSize(width, height, false);
     this.composer.setSize(width, height);
+    (this.editSeamEdgesLine.material as LineMaterial).resolution.set(width, height);
+    (this.editSelectedEdgesLine.material as LineMaterial).resolution.set(width, height);
     this.requestRender();
   }
 

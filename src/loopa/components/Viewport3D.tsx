@@ -125,6 +125,7 @@ interface Viewport3DProps {
     additive: boolean,
     addOnly?: boolean,
     ctrl?: boolean,
+    alt?: boolean,
   ) => void;
   onSelectConnectedComponent?: (componentId: string) => void;
   onBoxSelectComponents?: (ids: string[], additive: boolean) => void;
@@ -398,7 +399,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
 
     const updateTopLeftHudPlacement = useCallback(() => {
       const vpEl = viewportContainerRef.current;
-      const fallbackTop = reserveTopLeftCorner ? 62 : 12;
+      const fallbackTop = reserveTopLeftCorner ? 12 : 12;
       const fallbackLeft =
         reserveTopLeftCorner || reserveTopLeftWrench ? 196 : 12;
 
@@ -896,6 +897,8 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
     onCompleteModalTransform,
     onCameraMovementCommit,
     onUpdateOperatorConfig,
+    onConfirmOperator,
+    onCancelOperator,
   });
   operatorSessionRef.current = operatorSession;
   callbacksRef.current = {
@@ -926,6 +929,8 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
     onCompleteModalTransform,
     onCameraMovementCommit,
     onUpdateOperatorConfig,
+    onConfirmOperator,
+    onCancelOperator,
   };
 
   useEffect(() => {
@@ -1015,8 +1020,8 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
           callbacksRef.current.onSelectObject(id, additive),
         onBoxSelectObjects: (ids, additive) =>
           callbacksRef.current.onBoxSelectObjects?.(ids, additive),
-        onSelectComponent: (id, additive, addOnly, ctrl) =>
-          callbacksRef.current.onSelectComponent(id, additive, addOnly, ctrl),
+        onSelectComponent: (id, additive, addOnly, ctrl, alt) =>
+          callbacksRef.current.onSelectComponent(id, additive, addOnly, ctrl, alt),
         onSelectConnectedComponent: (componentId) =>
           callbacksRef.current.onSelectConnectedComponent?.(componentId),
         onBoxSelectComponents: (ids, additive) =>
@@ -1259,7 +1264,24 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
           lastPointerPositionRef.current = null;
           pointerDownPosRef.current = null;
         }}
-        onPointerUp={() => {
+        onPointerUp={(e) => {
+          if (operatorSessionRef.current?.config.type === 'extrude') {
+            const effectiveButton =
+              e.pointerType === 'touch' || e.pointerType === 'pen'
+                ? 0
+                : emulatedMouseButton === 'right'
+                  ? 2
+                  : emulatedMouseButton === 'left'
+                    ? 0
+                    : e.button;
+            if (effectiveButton === 0) {
+              e.preventDefault();
+              e.stopPropagation();
+              callbacksRef.current.onConfirmOperator();
+              pointerDownPosRef.current = null;
+              return;
+            }
+          }
           pointerDownPosRef.current = null;
         }}
         onPointerDownCapture={(e) => {
@@ -1270,6 +1292,27 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
               : isPrimaryOrTouch && emulatedMouseButton === 'left'
                 ? 0
                 : e.button;
+          if (
+            operatorSessionRef.current?.config.type === 'extrude' &&
+            effectiveButton === 2
+          ) {
+            e.preventDefault();
+            e.stopPropagation();
+            const extrudeConfig = operatorSessionRef.current.config;
+            suppressNextContextMenuRef.current = true;
+            callbacksRef.current.onUpdateOperatorConfig({
+              type: 'extrude',
+              params: {
+                ...extrudeConfig.params,
+                distance: 0.01,
+              },
+            });
+            window.setTimeout(() => {
+              callbacksRef.current.onConfirmOperator();
+            }, 0);
+            pointerDownPosRef.current = null;
+            return;
+          }
           if (effectiveButton === 2 || e.button === 2) {
             pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
           }
@@ -1539,53 +1582,6 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
               onSelectPreset={handleSelectCameraPreset}
               onToggleCameraRotationLock={onToggleCameraRotationLock}
             />
-            {(onSelectDisplayMode || onToggleWireframeOverlay) && (
-              <div
-                onPointerDown={(e) => e.stopPropagation()}
-                className="pointer-events-auto flex items-center gap-1 rounded-lg border border-[#2f3542] bg-[#14171d]/90 p-1 shadow-md backdrop-blur-sm"
-                role="toolbar"
-                aria-label="Sombreado rápido y wireframe"
-              >
-                {onSelectDisplayMode && (
-                  <button
-                    type="button"
-                    data-testid="viewport-quick-solid-btn"
-                    aria-pressed={settings.displayMode === 'solid'}
-                    title="Vista Sólido"
-                    onClick={() => onSelectDisplayMode('solid')}
-                    className={`w-7 h-7 rounded flex items-center justify-center transition-colors ${
-                      settings.displayMode === 'solid'
-                        ? 'bg-[#2c313b] text-[#5ecd6e]'
-                        : 'text-[#9aa3b2] hover:text-white hover:bg-[#222630]'
-                    }`}
-                  >
-                    <ShadingModeIcon
-                      mode="solid"
-                      active={settings.displayMode === 'solid'}
-                    />
-                  </button>
-                )}
-                {onToggleWireframeOverlay && (
-                  <button
-                    type="button"
-                    data-testid="viewport-quick-wireframe-overlay-btn"
-                    aria-pressed={Boolean(settings.showWireframeOverlay)}
-                    aria-label="Wireframe sobre sólido"
-                    title="Mostrar wireframe sobre sólido"
-                    onClick={onToggleWireframeOverlay}
-                    className={`w-7 h-7 rounded flex items-center justify-center transition-colors ${
-                      settings.showWireframeOverlay
-                        ? 'bg-[#1a2c3d] text-[#7dd3fc] ring-1 ring-[#38bdf8]/60'
-                        : 'text-[#9aa3b2] hover:text-white hover:bg-[#222630]'
-                    }`}
-                  >
-                    <WireframeOverlayIcon
-                      active={Boolean(settings.showWireframeOverlay)}
-                    />
-                  </button>
-                )}
-              </div>
-            )}
             {viewportLabel && (
               <span className="rounded border border-[#2f3542] bg-[#14171d]/85 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[#9aa3b2] backdrop-blur-sm">
                 {viewportLabel}

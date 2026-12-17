@@ -449,6 +449,10 @@ export interface TouchControlSettings {
   radialLayouts: RadialMenuLayouts;
   barhomeRadialLayout: RadialSlotList;
   workspaceToolRadialLayouts: WorkspaceToolRadialLayouts;
+  shortcutBindings: Record<
+    'extrude' | 'scale' | 'rotate' | 'move' | 'connect' | 'inset' | 'merge' | 'linked' | 'separate' | 'select_all' | 'hide_toggle' | 'duplicate',
+    string
+  >;
 }
 
 export type ViewportDisplayMode = 'wireframe' | 'solid' | 'xray' | 'material';

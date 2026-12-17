@@ -414,6 +414,20 @@ export function createDefaultTouchSettings(): TouchControlSettings {
     radialLayouts: cloneDefaultRadialLayouts(),
     barhomeRadialLayout: [...DEFAULT_BARHOME_RADIAL_LAYOUT],
     workspaceToolRadialLayouts: cloneDefaultWorkspaceToolLayouts(),
+    shortcutBindings: {
+      extrude: 'e',
+      scale: 's',
+      rotate: 'r',
+      move: 'g',
+      connect: 'j',
+      inset: 'i',
+      merge: 'm',
+      linked: 'l',
+      separate: 'p',
+      select_all: 'a',
+      hide_toggle: 'h',
+      duplicate: 'd',
+    },
   };
 }
 
@@ -651,6 +665,20 @@ export function normalizeTouchSettings(
         rawTouch.workspaceToolRadialLayouts?.materials,
         DEFAULT_WORKSPACE_TOOL_RADIAL_LAYOUTS.materials,
       ),
+    },
+    shortcutBindings: {
+      extrude: typeof rawTouch.shortcutBindings?.extrude === 'string' ? rawTouch.shortcutBindings.extrude : base.shortcutBindings.extrude,
+      scale: typeof rawTouch.shortcutBindings?.scale === 'string' ? rawTouch.shortcutBindings.scale : base.shortcutBindings.scale,
+      rotate: typeof rawTouch.shortcutBindings?.rotate === 'string' ? rawTouch.shortcutBindings.rotate : base.shortcutBindings.rotate,
+      move: typeof rawTouch.shortcutBindings?.move === 'string' ? rawTouch.shortcutBindings.move : base.shortcutBindings.move,
+      connect: typeof rawTouch.shortcutBindings?.connect === 'string' ? rawTouch.shortcutBindings.connect : base.shortcutBindings.connect,
+      inset: typeof rawTouch.shortcutBindings?.inset === 'string' ? rawTouch.shortcutBindings.inset : base.shortcutBindings.inset,
+      merge: typeof rawTouch.shortcutBindings?.merge === 'string' ? rawTouch.shortcutBindings.merge : base.shortcutBindings.merge,
+      linked: typeof rawTouch.shortcutBindings?.linked === 'string' ? rawTouch.shortcutBindings.linked : base.shortcutBindings.linked,
+      separate: typeof rawTouch.shortcutBindings?.separate === 'string' ? rawTouch.shortcutBindings.separate : base.shortcutBindings.separate,
+      select_all: typeof rawTouch.shortcutBindings?.select_all === 'string' ? rawTouch.shortcutBindings.select_all : base.shortcutBindings.select_all,
+      hide_toggle: typeof rawTouch.shortcutBindings?.hide_toggle === 'string' ? rawTouch.shortcutBindings.hide_toggle : base.shortcutBindings.hide_toggle,
+      duplicate: typeof rawTouch.shortcutBindings?.duplicate === 'string' ? rawTouch.shortcutBindings.duplicate : base.shortcutBindings.duplicate,
     },
   };
 }

@@ -111,6 +111,7 @@ import {
   extrudeMesh,
   ExtrudeParams,
   fillMesh,
+  findEdgeLoop,
   findFaceLoopDirections,
   findFirstValidLoopEdge,
   findVertexLoopDirections,
@@ -6303,10 +6304,10 @@ export function useModelerStore() {
   }, [toggleScreenModifier]);
 
   const selectComponentFromViewport = useCallback(
-    (id: string | null, additive: boolean, addOnly = false, ctrl = false) => {
+    (id: string | null, additive: boolean, addOnly = false, ctrl = false, alt = false) => {
       if (operatorSession) return;
       const effectiveAdditive = additive || screenShiftActive;
-      if (ctrl && workMode === 'edit' && id === null) return;
+      if ((ctrl || alt) && workMode === 'edit' && id === null) return;
       const activeLoopCycle = loopCycleRef.current;
       const isTapInActiveLoop =
         id !== null &&
@@ -6318,15 +6319,35 @@ export function useModelerStore() {
 
       if (
         workMode === 'edit' &&
-        (editSelectionMode === 'vertex' || editSelectionMode === 'face') &&
+        (editSelectionMode === 'vertex' || editSelectionMode === 'edge' || editSelectionMode === 'face') &&
         (editSelectionMode === 'vertex'
-          ? ctrl || vertexSelectionTool === 'loop' || isTapInActiveLoop
-          : ctrl || faceSelectionTool === 'loop' || isTapInActiveLoop) &&
+          ? alt || vertexSelectionTool === 'loop' || isTapInActiveLoop
+          : editSelectionMode === 'edge'
+            ? alt || edgeSelectionTool === 'loop' || isTapInActiveLoop
+            : alt || faceSelectionTool === 'loop' || isTapInActiveLoop) &&
         id !== null &&
         !addOnly &&
         selectedObject
       ) {
         const mesh = EditableMesh.fromJSON(selectedObject.mesh);
+        if (editSelectionMode === 'edge') {
+          const edgeLoop = findEdgeLoop(mesh, id);
+          if (edgeLoop.edgeIds.length === 0) return;
+          const nextSet = effectiveAdditive
+            ? new Set(selectedComponentIds)
+            : new Set<string>();
+          for (const edgeId of edgeLoop.edgeIds) nextSet.add(edgeId);
+          loopCycleRef.current = {
+            mode: 'edge',
+            seedId: id,
+            dirIdx: 0,
+            activeIds: edgeLoop.edgeIds,
+            baseIds: effectiveAdditive ? Array.from(selectedComponentIds) : [],
+          };
+          selectionAnchorRef.current = id;
+          setSelectedComponentIds(nextSet);
+          return;
+        }
         const dirRes =
           editSelectionMode === 'vertex'
             ? findVertexLoopDirections(mesh, id)
