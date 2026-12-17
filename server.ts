@@ -9,8 +9,11 @@ import { createProjectSyncServer } from './src/loopa/cloud-sync/projectSyncServe
 import { createNodeAssistantRouter } from './src/loopa/core/nodes/assistantRouter.ts';
 import { createGeometryAiRouter } from './src/loopa/core/code/geometryAiRouter.ts';
 import { createCodeGenerationRouter } from './src/loopa/core/code/codeGenerationRouter.ts';
-import { createGeminiCodeGenerationAdapter } from './src/loopa/core/code/geminiCodeGenerationAdapter.ts';
 import { getGeminiModelName } from './src/loopa/core/code/geminiModelConfig.ts';
+import {
+  adviseWithExternalProvider,
+  createMultiProviderCodeRegistry,
+} from './src/loopa/core/code/multiProviderCodeAdapter.ts';
 
 function getAiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -50,13 +53,10 @@ export async function createLoopaServer(): Promise<ReturnType<typeof createHttpS
   app.use('/api/companion', companionBridge.router);
   app.use('/api/project-sync', projectSync.router);
   app.use(express.json({ limit: '8mb' }));
-  app.use(
-    '/api/code',
-    createCodeGenerationRouter(() => {
-      const codeAi = getAiClient();
-      return codeAi ? createGeminiCodeGenerationAdapter(codeAi) : undefined;
-    }),
-  );
+  const codeAiRegistry = createMultiProviderCodeRegistry({
+    getGeminiClient: () => getAiClient(),
+  });
+  app.use('/api/code', createCodeGenerationRouter(codeAiRegistry));
   app.use('/api/nodes/assistant', createNodeAssistantRouter());
   app.use('/api/ai/generate-geometry', createGeometryAiRouter());
 
@@ -67,12 +67,6 @@ export async function createLoopaServer(): Promise<ReturnType<typeof createHttpS
   app.post('/api/ai/advise', async (req, res) => {
     try {
       const ai = getAiClient();
-      if (!ai) {
-        res.status(503).json({
-          error: 'GEMINI_API_KEY no está configurada en el servidor.',
-        });
-        return;
-      }
 
       const body = req.body as {
         prompt?: unknown;
@@ -117,15 +111,31 @@ export async function createLoopaServer(): Promise<ReturnType<typeof createHttpS
         .filter(Boolean)
         .join('\n\n');
 
-      const response = await ai.models.generateContent({
-        model: getGeminiModelName(),
-        contents: userMessage,
-        config: {
-          systemInstruction,
-        },
-      });
+      if (ai) {
+        const response = await ai.models.generateContent({
+          model: getGeminiModelName(),
+          contents: userMessage,
+          config: {
+            systemInstruction,
+          },
+        });
+        res.json({ advice: response.text ?? 'No se pudo generar recomendación.' });
+        return;
+      }
 
-      res.json({ advice: response.text ?? 'No se pudo generar recomendación.' });
+      const externalAdvice = await adviseWithExternalProvider({
+        systemInstruction,
+        userMessage,
+      });
+      if (externalAdvice) {
+        res.json({ advice: externalAdvice });
+        return;
+      }
+
+      res.status(503).json({
+        error:
+          'No hay ningún proveedor de IA configurado en el servidor (GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, etc.).',
+      });
     } catch (error: any) {
       console.error('AI Advisor error:', error);
       res.status(500).json({ error: error.message || 'Error al procesar recomendación de IA.' });

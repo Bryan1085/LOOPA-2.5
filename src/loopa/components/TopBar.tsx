@@ -307,10 +307,10 @@ export const TopBar: React.FC<TopBarProps> = ({
         }`}
         style={{
           paddingTop: barhomeVisible
-            ? 'calc(0.5rem + env(safe-area-inset-top, 0px))'
+            ? 'calc(0.5rem + 2mm + env(safe-area-inset-top, 0px))'
             : '0px',
           height: barhomeVisible
-            ? 'calc(3.5rem + env(safe-area-inset-top, 0px))'
+            ? 'calc(3.5rem + 2mm + env(safe-area-inset-top, 0px))'
             : '0px',
         }}
       >

@@ -1,11 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
   Brain,
   Cloud,
   CloudUpload,
   Database,
+  Eraser,
+  ExternalLink,
   Eye,
+  FileUp,
   Globe,
   Loader2,
   Lock,
@@ -26,6 +29,10 @@ import {
 } from '../core/mesh/operations';
 import { EditableMesh } from '../core/mesh/EditableMesh';
 import type { SceneObjectData } from '../core/project/types';
+import {
+  importUniversal3dModelFile,
+  UNIVERSAL_MODEL_ACCEPT,
+} from '../core/io/universalModelImport';
 import {
   MODEL_CATEGORY_LABELS,
   reconstructDesignFromLearnedModelAsync,
@@ -52,6 +59,7 @@ export interface UploadableModelCandidate {
 interface LearnedModelsModalProps {
   isOpen: boolean;
   initialTab?: 'library' | 'upload';
+  defaultVisibility?: LearnedModelVisibility;
   user: User | null;
   authReady: boolean;
   isSigningIn: boolean;
@@ -82,9 +90,20 @@ const CATEGORIES = Object.keys(
   MODEL_CATEGORY_LABELS,
 ) as LearnedModelCategory[];
 
+function isChristmasStaleDesign(design: LocalGeometryDesign | null): boolean {
+  if (!design) return false;
+  if (design.id.startsWith('christmas_')) return true;
+  const normalized = design.name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return normalized.includes('escena navidena');
+}
+
 export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
   isOpen,
   initialTab = 'library',
+  defaultVisibility = 'public',
   user,
   authReady,
   isSigningIn,
@@ -108,15 +127,32 @@ export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
   sceneObjects = [],
   onClose,
 }) => {
+  const modelFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importedCandidate, setImportedCandidate] =
+    useState<UploadableModelCandidate | null>(null);
+  const [isImportingFile, setIsImportingFile] = useState(false);
+  const [importProgressLabel, setImportProgressLabel] = useState<string | null>(
+    null,
+  );
+
   const candidates = useMemo<UploadableModelCandidate[]>(() => {
     const list: UploadableModelCandidate[] = [];
-    if (currentDesign) {
+    if (importedCandidate) {
+      list.push(importedCandidate);
+    }
+
+    if (currentDesign && !isChristmasStaleDesign(currentDesign)) {
+      const promptHint = currentPromptHint?.trim();
+      const safePrompt =
+        promptHint && !/navideñ|naviden|christmas/i.test(promptHint)
+          ? promptHint
+          : currentDesign.name;
       list.push({
         key: 'loopa_code_design',
         label: `Modelo actual LOOPA CODE: ${currentDesign.name}`,
         sourceType: 'loopa_code',
         defaultName: currentDesign.name,
-        defaultPrompt: currentPromptHint?.trim() || currentDesign.name,
+        defaultPrompt: safePrompt,
         defaultSummary: currentDesign.summary,
         mesh: currentDesign.mesh,
         parts: currentDesign.parts,
@@ -182,7 +218,7 @@ export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
       ).toJSON();
       list.push({
         key: `scene_${obj.id}`,
-        label: `Escena del proyecto: ${obj.name} (${obj.mesh.vertices.length} v.)`,
+        label: `Objeto del proyecto: ${obj.name} (${obj.mesh.vertices.length} v.)`,
         sourceType: 'scene_object',
         defaultName: obj.name,
         defaultPrompt: `Crea un modelo 3D de ${obj.name}`,
@@ -194,6 +230,7 @@ export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
   }, [
     currentDesign,
     currentPromptHint,
+    importedCandidate,
     projectNameHint,
     sceneObjects,
     sourcePreviewMesh,
@@ -208,7 +245,7 @@ export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
   const [category, setCategory] = useState<LearnedModelCategory>('prop');
   const [tagsText, setTagsText] = useState('');
   const [visibility, setVisibility] =
-    useState<LearnedModelVisibility>('private');
+    useState<LearnedModelVisibility>(defaultVisibility);
   const [isUploading, setIsUploading] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [localSuccess, setLocalSuccess] = useState<string | null>(null);
@@ -230,8 +267,26 @@ export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
     [candidates, selectedCandidateKey],
   );
 
+  const clearFormFields = () => {
+    setImportedCandidate(null);
+    setSelectedCandidateKey('');
+    setName('');
+    setPrompt('');
+    setSummary('');
+    setTagsText('');
+    setCategory('prop');
+    setLocalError(null);
+  };
+
   const syncFormFromCandidate = (candidate: UploadableModelCandidate | null) => {
-    if (!candidate) return;
+    if (!candidate) {
+      setSelectedCandidateKey('');
+      setName('');
+      setPrompt('');
+      setSummary('');
+      setLocalError(null);
+      return;
+    }
     setSelectedCandidateKey(candidate.key);
     setName(candidate.defaultName);
     setPrompt(candidate.defaultPrompt);
@@ -240,17 +295,70 @@ export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
   };
 
   React.useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setImportedCandidate(null);
+      setSelectedCandidateKey('');
+      setName('');
+      setPrompt('');
+      setSummary('');
+      setTagsText('');
+      setLocalError(null);
+      setLocalSuccess(null);
+      return;
+    }
     setActiveTab(initialTab);
+    setVisibility(defaultVisibility);
     setLocalError(null);
     setLocalSuccess(null);
     if (candidates.length > 0) {
-      const target =
-        candidates.find((c) => c.key === selectedCandidateKey) ?? candidates[0];
-      syncFormFromCandidate(target);
+      syncFormFromCandidate(candidates[0]);
+    } else {
+      syncFormFromCandidate(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, initialTab, projectNameHint]);
+  }, [isOpen, initialTab, projectNameHint, defaultVisibility]);
+
+  const handleImportExternalFile = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file || isImportingFile) return;
+
+    setIsImportingFile(true);
+    setImportProgressLabel(`Leyendo ${file.name}...`);
+    setLocalError(null);
+    setLocalSuccess(null);
+    try {
+      const imported = await importUniversal3dModelFile(file, {
+        onProgress: (_p, label) => setImportProgressLabel(label),
+      });
+      const cand: UploadableModelCandidate = {
+        key: `imported_${Date.now().toString(36)}`,
+        label: `Archivo ${imported.extension.toUpperCase()}: ${imported.name} (${imported.vertexCount} v. · ${imported.faceCount} caras)`,
+        sourceType: 'imported',
+        defaultName: imported.name,
+        defaultPrompt: `Crea un modelo 3D de ${imported.name}`,
+        defaultSummary: `Modelo importado desde archivo .${imported.extension} con ${imported.partCount} parte(s), ${imported.vertexCount} vértices y dimensiones [${imported.boundsSize.join(' × ')}].`,
+        mesh: imported.mesh,
+      };
+      setImportedCandidate(cand);
+      syncFormFromCandidate(cand);
+      setActiveTab('upload');
+      setLocalSuccess(
+        `Archivo ${file.name} importado (${imported.vertexCount} vértices, ${imported.faceCount} caras). Completa los datos y súbelo a la BD.`,
+      );
+    } catch (err) {
+      setLocalError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo importar el archivo 3D.',
+      );
+    } finally {
+      setIsImportingFile(false);
+      setImportProgressLabel(null);
+    }
+  };
 
   const filteredModels = useMemo(() => {
     const q = searchText.trim().toLowerCase();
@@ -372,6 +480,16 @@ export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
+            <a
+              href="/library"
+              target="_blank"
+              rel="noreferrer"
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-cyan-400/30 px-2.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/10"
+              title="Abrir página web pública de modelos 3D"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Web BD Pública</span>
+            </a>
             {user ? (
               <div className="flex items-center gap-2 rounded-lg border border-[#2c3342] bg-[#161b24] px-2.5 py-1.5 text-[11px]">
                 <Cloud className="h-3.5 w-3.5 text-emerald-400" />
@@ -429,109 +547,153 @@ export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
           </div>
         )}
 
-        {!user ? (
-          <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-cyan-400/25 bg-cyan-400/10 text-cyan-300">
-              <Brain className="h-7 w-7" />
-            </div>
-            <h3 className="mt-4 text-base font-bold text-white">
-              Conecta tu biblioteca en la nube
-            </h3>
-            <p className="mt-2 max-w-md text-xs leading-relaxed text-slate-400">
-              Inicia sesión con Google para guardar tus modelos creados en LOOPA CODE o en el modelador 3D. Cada modelo guardado enseña a la IA tus proporciones, piezas y estilo para futuras generaciones.
-            </p>
+        <div className="flex items-center justify-between gap-2 border-b border-[#252a35] bg-[#141820] px-4 py-2 sm:px-6">
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={!authReady || isSigningIn}
-              onClick={() => void onSignIn()}
-              className="mt-5 flex items-center gap-2 rounded-xl bg-cyan-500 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+              onClick={() => setActiveTab('library')}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                activeTab === 'library'
+                  ? 'bg-cyan-500/15 text-cyan-200 ring-1 ring-cyan-400/40'
+                  : 'text-slate-400 hover:bg-white/5 hover:text-white'
+              }`}
             >
-              {isSigningIn ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <LogIn className="h-4 w-4" />
-              )}
-              <span>Iniciar sesión con Google</span>
+              <Brain className="h-3.5 w-3.5" />
+              <span>Biblioteca aprendida ({models.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('upload')}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                activeTab === 'upload'
+                  ? 'bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-400/40'
+                  : 'text-slate-400 hover:bg-white/5 hover:text-white'
+              }`}
+            >
+              <CloudUpload className="h-3.5 w-3.5" />
+              <span>Subir modelo a BD</span>
             </button>
           </div>
-        ) : (
-          <>
-            <div className="flex items-center justify-between gap-2 border-b border-[#252a35] bg-[#141820] px-4 py-2 sm:px-6">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('library')}
-                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    activeTab === 'library'
-                      ? 'bg-cyan-500/15 text-cyan-200 ring-1 ring-cyan-400/40'
-                      : 'text-slate-400 hover:bg-white/5 hover:text-white'
-                  }`}
-                >
-                  <Brain className="h-3.5 w-3.5" />
-                  <span>Biblioteca aprendida ({models.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('upload')}
-                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    activeTab === 'upload'
-                      ? 'bg-emerald-500/15 text-emerald-200 ring-1 ring-emerald-400/40'
-                      : 'text-slate-400 hover:bg-white/5 hover:text-white'
-                  }`}
-                >
-                  <CloudUpload className="h-3.5 w-3.5" />
-                  <span>Subir modelo a BD</span>
-                </button>
+
+          {activeTab === 'library' && (
+            <button
+              type="button"
+              disabled={isLoadingModels}
+              onClick={() => void onRefreshModels()}
+              className="flex items-center gap-1.5 rounded-lg border border-[#303642] px-2.5 py-1.5 text-[11px] text-slate-300 hover:bg-[#1e2430] disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${isLoadingModels ? 'animate-spin' : ''}`}
+              />
+              <span>Actualizar</span>
+            </button>
+          )}
+        </div>
+
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+          {activeTab === 'upload' ? (
+            <div className="space-y-4">
+              <input
+                ref={modelFileInputRef}
+                type="file"
+                accept={UNIVERSAL_MODEL_ACCEPT}
+                className="hidden"
+                onChange={(e) => void handleImportExternalFile(e)}
+              />
+
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-cyan-400/35 bg-[#0e131b] p-3.5">
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-white">
+                    Subir archivo 3D desde tu equipo
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">
+                    {importProgressLabel ||
+                      'Compatible con OBJ, STL, FBX, DAE, GLB, GLTF y PLY descargados de la web.'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {(name || prompt || summary || importedCandidate) && (
+                    <button
+                      type="button"
+                      onClick={clearFormFields}
+                      className="flex items-center gap-1.5 rounded-lg border border-[#303642] px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-[#1c222d] hover:text-white"
+                      title="Borrar los datos precargados del formulario"
+                    >
+                      <Eraser className="h-3.5 w-3.5" />
+                      <span>Limpiar campos</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isImportingFile}
+                    onClick={() => modelFileInputRef.current?.click()}
+                    className="flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+                  >
+                    {isImportingFile ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <FileUp className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {isImportingFile ? 'Importando...' : 'Cargar archivo 3D'}
+                    </span>
+                  </button>
+                </div>
               </div>
 
-              {activeTab === 'library' && (
-                <button
-                  type="button"
-                  disabled={isLoadingModels}
-                  onClick={() => void onRefreshModels()}
-                  className="flex items-center gap-1.5 rounded-lg border border-[#303642] px-2.5 py-1.5 text-[11px] text-slate-300 hover:bg-[#1e2430] disabled:opacity-50"
-                >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 ${isLoadingModels ? 'animate-spin' : ''}`}
-                  />
-                  <span>Actualizar</span>
-                </button>
-              )}
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-              {activeTab === 'upload' ? (
-                candidates.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-[#303642] bg-[#0e1117] p-8 text-center">
-                    <p className="text-xs font-semibold text-slate-200">
-                      Aún no hay geometría disponible para subir
-                    </p>
-                    <p className="mt-1.5 text-[11px] text-slate-400">
-                      Crea primero un modelo en el chat de LOOPA CODE, ejecuta un archivo JSON/JS o añade un objeto en tu proyecto 3D.
-                    </p>
-                  </div>
-                ) : (
-                  <form onSubmit={handleSubmitUpload} className="space-y-4">
-                    <div>
-                      <label className="mb-1.5 block text-[11px] font-semibold text-slate-300">
-                        Origen del modelo a subir
-                      </label>
-                      <select
-                        value={selectedCandidate?.key ?? ''}
-                        onChange={(e) => {
-                          const found =
-                            candidates.find((c) => c.key === e.target.value) ??
-                            null;
-                          syncFormFromCandidate(found);
-                        }}
-                        className="w-full rounded-lg border border-[#303642] bg-[#090c11] px-3 py-2 text-xs text-white outline-none focus:border-cyan-400/60"
-                      >
-                        {candidates.map((cand) => (
-                          <option key={cand.key} value={cand.key}>
-                            {cand.label}
-                          </option>
-                        ))}
-                      </select>
+              {!user ? (
+                <div className="flex flex-col items-center justify-center rounded-xl border border-[#252a35] bg-[#0e1117] p-6 text-center">
+                  <p className="text-xs font-semibold text-white">
+                    Conecta tu cuenta de Google para publicar este modelo en Firestore
+                  </p>
+                  <p className="mt-1 max-w-md text-[11px] text-slate-400">
+                    Ya puedes preparar tu archivo 3D aquí; inicia sesión para guardarlo en la base comunitaria o en tu nube privada.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={!authReady || isSigningIn}
+                    onClick={() => void onSignIn()}
+                    className="mt-3 flex items-center gap-2 rounded-lg bg-cyan-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-cyan-400 disabled:opacity-50"
+                  >
+                    {isSigningIn ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <LogIn className="h-4 w-4" />
+                    )}
+                    <span>Iniciar sesión con Google</span>
+                  </button>
+                </div>
+              ) : candidates.length === 0 ? (
+                <div className="rounded-xl border border-[#252a35] bg-[#0e1117] p-6 text-center">
+                  <p className="text-xs font-semibold text-slate-200">
+                    Selecciona un archivo 3D arriba o crea un modelo en LOOPA
+                  </p>
+                  <p className="mt-1.5 text-[11px] text-slate-400">
+                    Puedes cargar archivos .obj, .stl, .fbx, .dae, .glb, .gltf o .ply con el botón “Cargar archivo 3D”.
+                  </p>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmitUpload} className="space-y-4">
+                  <div>
+                    <label className="mb-1.5 block text-[11px] font-semibold text-slate-300">
+                      Origen del modelo a subir
+                    </label>
+                    <select
+                      value={selectedCandidate?.key ?? ''}
+                      onChange={(e) => {
+                        const found =
+                          candidates.find((c) => c.key === e.target.value) ??
+                          null;
+                        syncFormFromCandidate(found);
+                      }}
+                      className="w-full rounded-lg border border-[#303642] bg-[#090c11] px-3 py-2 text-xs text-white outline-none focus:border-cyan-400/60"
+                    >
+                      {candidates.map((cand) => (
+                        <option key={cand.key} value={cand.key}>
+                          {cand.label}
+                        </option>
+                      ))}
+                    </select>
                       {selectedCandidate && (
                         <p className="mt-1.5 text-[10px] text-slate-400">
                           {selectedCandidate.mesh.vertices.length} vértices ·{' '}
@@ -699,7 +861,8 @@ export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
                       </button>
                     </div>
                   </form>
-                )
+                )}
+              </div>
               ) : (
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center gap-2">
@@ -774,7 +937,7 @@ export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
                   ) : (
                     <div className="grid gap-3 sm:grid-cols-2">
                       {filteredModels.map((model) => {
-                        const isMine = model.ownerUid === user.uid;
+                        const isMine = user ? model.ownerUid === user.uid : false;
                         const hasMeshOrParts = Boolean(
                           model.meshData ||
                             model.parts.length > 0 ||
@@ -903,8 +1066,6 @@ export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
                 </div>
               )}
             </div>
-          </>
-        )}
       </div>
     </div>
   );

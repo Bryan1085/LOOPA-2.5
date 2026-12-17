@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CloudUpload, Film, ImageDown, Link2, Share2, X } from 'lucide-react';
 import {
   ExportFormat,
   ExportModelModal,
@@ -90,6 +91,11 @@ import { exportObjectsToStl } from './core/io/stlExport';
 import { inspectStlBuffer, parseStlBuffer } from './core/io/stlImport';
 import { exportObjectsToGlb } from './core/io/glbExport';
 import { parseGlbBuffer } from './core/io/glbImport';
+import {
+  dataUrlToPngBlob,
+  renderObjectsSceneTransparentPng,
+  renderProjectSceneTransparentPng,
+} from './core/io/pngExport';
 import { evaluateObjectsForExport } from './core/modifiers/evaluateModifiers';
 import {
   SidebarModuleId,
@@ -99,6 +105,7 @@ import {
   loadToolbarLayoutPreferences,
   resetModuleOrganizationInPrefs,
   saveToolbarLayoutPreferences,
+  updateProjectThumbnailOnlyAsync,
 } from './core/project/storage';
 import {
   MaterialAsset,
@@ -123,6 +130,7 @@ import type { LocalGeometryDesign } from './core/code/localGeometryGenerator';
 import {
   deleteLearnedModel,
   fetchLearnedModels,
+  fetchPublicLearnedModels,
   uploadLearnedModel,
   type LearnedModelRecord,
   type UploadLearnedModelInput,
@@ -291,6 +299,10 @@ export default function App() {
   });
   const [connectedDevicesOpen, setConnectedDevicesOpen] = useState(false);
   const [projectSyncMode, setProjectSyncMode] = useState<'host' | 'join' | null>(null);
+  const [syncHostProjectOverride, setSyncHostProjectOverride] =
+    useState<ProjectData | null>(null);
+  const [shareProjectTarget, setShareProjectTarget] =
+    useState<ProjectSummary | null>(null);
   const [syncCredentials, setSyncCredentials] =
     useState<ProjectSyncCredentials | null>(null);
   const [syncLease, setSyncLease] = useState<ProjectSyncLease | null>(null);
@@ -1108,6 +1120,35 @@ export default function App() {
           store.showToast(
             `STL exportado (${result.totalTriangles.toLocaleString()} triángulos)${skippedMsg}`,
           );
+        } else if (config.format === 'png') {
+          setIoProgress({
+            title: 'Generando imagen PNG sin fondo',
+            label: 'Renderizando escena 3D...',
+            progress: 0.35,
+          });
+          const targetIdSet =
+            config.scope === 'scene'
+              ? null
+              : new Set(targets.map((target) => target.id));
+          const liveCapture =
+            activeView !== 'gallery'
+              ? viewportRef.current?.captureTransparentPng(targetIdSet)
+              : null;
+          const pngDataUrl =
+            liveCapture ??
+            renderObjectsSceneTransparentPng(evaluatedTargets, store.materials);
+          if (!pngDataUrl) {
+            throw new Error(
+              'No se pudo renderizar la escena 3D sin fondo (verifica que haya geometría visible).',
+            );
+          }
+          triggerFileDownload(
+            dataUrlToPngBlob(pngDataUrl),
+            `${baseFilename}.png`,
+            'image/png',
+          );
+          setIoProgress(null);
+          store.showToast('Imagen PNG sin fondo exportada');
         } else {
           setIoProgress({
             title: 'Exportando modelo GLB',
@@ -1151,7 +1192,7 @@ export default function App() {
         });
       }
     },
-    [store],
+    [activeView, store],
   );
 
   const enterModelerWithResetCamera = useCallback(() => {
@@ -2285,14 +2326,12 @@ export default function App() {
   );
 
   const refreshGalleryCloudModels = useCallback(async () => {
-    if (!firebaseAuth.user) {
-      setGalleryDbModels([]);
-      return;
-    }
     setGalleryDbLoadingModels(true);
     setGalleryDbError(null);
     try {
-      const list = await fetchLearnedModels(firebaseAuth.user.uid);
+      const list = firebaseAuth.user
+        ? await fetchLearnedModels(firebaseAuth.user.uid)
+        : await fetchPublicLearnedModels(50);
       setGalleryDbModels(list);
     } catch (err) {
       setGalleryDbError(
@@ -2307,11 +2346,7 @@ export default function App() {
 
   useEffect(() => {
     if (!galleryDbModalOpen) return;
-    if (firebaseAuth.user) {
-      void refreshGalleryCloudModels();
-    } else {
-      setGalleryDbModels([]);
-    }
+    void refreshGalleryCloudModels();
   }, [firebaseAuth.user, galleryDbModalOpen, refreshGalleryCloudModels]);
 
   const handleOpenUploadProjectToDb = useCallback(
@@ -2343,7 +2378,12 @@ export default function App() {
         let codeDesign: LocalGeometryDesign | null = null;
         let promptHint: string | undefined;
         try {
-          const chats = loadCodeChats(projectData.id);
+          const chats = loadCodeChats(projectData.id).filter(
+            (chat) =>
+              chat.design &&
+              !chat.design.id.startsWith('christmas_') &&
+              !/escena navideñ/i.test(chat.design.name),
+          );
           const chatWithDesign =
             chats.find((chat) => chat.design && chat.linkedObjectId) ??
             chats.find((chat) => Boolean(chat.design));
@@ -2376,6 +2416,129 @@ export default function App() {
     },
     [store],
   );
+
+  const handleExportProjectPngFromGallery = useCallback(
+    async (proj: ProjectSummary) => {
+      try {
+        const projectData =
+          proj.id === store.project.id
+            ? store.project
+            : await loadProjectFromAnyStorage(proj.id);
+
+        if (!projectData) {
+          store.showToast('No se pudo cargar el proyecto para generar la imagen PNG.');
+          return;
+        }
+
+        const pngDataUrl = renderProjectSceneTransparentPng(projectData);
+        if (!pngDataUrl) {
+          store.showToast(
+            'Este proyecto no tiene geometría 3D visible para exportar en PNG.',
+          );
+          return;
+        }
+
+        const safeName = stripFileExtension(projectData.name || 'escena_3d');
+        triggerFileDownload(
+          dataUrlToPngBlob(pngDataUrl),
+          `${safeName}.png`,
+          'image/png',
+        );
+        store.showToast(`PNG sin fondo exportado: "${safeName}.png"`);
+      } catch {
+        store.showToast('No se pudo generar la imagen PNG del proyecto.');
+      }
+    },
+    [store],
+  );
+
+  const handleShareProjectViaSync = useCallback(
+    async (proj: ProjectSummary) => {
+      try {
+        const projectData =
+          proj.id === store.project.id
+            ? store.project
+            : await loadProjectFromAnyStorage(proj.id);
+        if (!projectData) {
+          store.showToast('No se pudo cargar el proyecto para compartir.');
+          return;
+        }
+        setSyncHostProjectOverride(projectData);
+        setProjectSyncMode('host');
+      } catch {
+        store.showToast('No se pudo preparar la sincronización del proyecto.');
+      }
+    },
+    [store],
+  );
+
+  // Upgrade legacy framed/dark-box thumbnails to transparent 3D scene PNGs once per project
+  const thumbMigrationRunningRef = useRef(false);
+  useEffect(() => {
+    if (DEMO_MODE || activeView !== 'gallery') return;
+    if (thumbMigrationRunningRef.current || store.savedProjects.length === 0) return;
+
+    const TRACKER_KEY = 'loopa_clean_png_thumbs_v2';
+    let upgradedIds: Record<string, true> = {};
+    try {
+      const raw = localStorage.getItem(TRACKER_KEY);
+      if (raw) upgradedIds = JSON.parse(raw) as Record<string, true>;
+    } catch {
+      upgradedIds = {};
+    }
+
+    const candidates = store.savedProjects.filter(
+      (p) =>
+        !upgradedIds[p.id] ||
+        (p.thumbnailDataUrl && !p.thumbnailDataUrl.startsWith('data:image/png')),
+    );
+    if (candidates.length === 0) return;
+
+    let cancelled = false;
+    thumbMigrationRunningRef.current = true;
+
+    void (async () => {
+      let updatedAny = false;
+      try {
+        for (const summary of candidates) {
+          if (cancelled) break;
+          const projectData =
+            summary.id === store.project.id
+              ? store.project
+              : await loadProjectFromAnyStorage(summary.id);
+          if (cancelled) break;
+          if (!projectData) {
+            upgradedIds[summary.id] = true;
+            continue;
+          }
+          const png = renderProjectSceneTransparentPng(projectData, {
+            width: 512,
+            height: 512,
+            padding: 18,
+          });
+          if (png) {
+            await updateProjectThumbnailOnlyAsync(summary.id, png);
+            updatedAny = true;
+          }
+          upgradedIds[summary.id] = true;
+        }
+        try {
+          localStorage.setItem(TRACKER_KEY, JSON.stringify(upgradedIds));
+        } catch {
+          // Ignore storage quota errors cleanly
+        }
+        if (!cancelled && updatedAny) {
+          await store.refreshGalleryData();
+        }
+      } finally {
+        thumbMigrationRunningRef.current = false;
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeView, store.savedProjects, store.project, store]);
 
   const handleGalleryUploadModel = useCallback(
     async (input: UploadLearnedModelInput) => {
@@ -4443,8 +4606,12 @@ export default function App() {
           onDuplicateProject={(id) => {
             void store.duplicateProjectById(id);
           }}
-          onDeleteProjects={(ids) => {
-            void store.deleteProjectsByIds(ids);
+          onDeleteProjects={async (ids) => {
+            const ok = await store.deleteProjectsByIds(ids);
+            if (ok && launcherProject && ids.includes(launcherProject.id)) {
+              setLauncherProject(null);
+            }
+            return ok;
           }}
           onImportModelFiles={(files, targetFolderId) => {
             void handleGalleryModelFilesSelected(files, targetFolderId);
@@ -4458,8 +4625,14 @@ export default function App() {
           onOpenTimelapse={(proj) => {
             setTimelapseTarget({ id: proj.id, name: proj.name });
           }}
+          onShareProject={(proj) => {
+            setShareProjectTarget(proj);
+          }}
           onUploadProjectToDb={(proj) => {
             void handleOpenUploadProjectToDb(proj);
+          }}
+          onExportProjectPng={(proj) => {
+            void handleExportProjectPngFromGallery(proj);
           }}
           onNotify={store.showToast}
         />
@@ -4796,12 +4969,120 @@ export default function App() {
         }}
       />
 
+      {shareProjectTarget && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-scrim p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="loopa-share-project-title"
+          onClick={() => setShareProjectTarget(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-surface text-foreground border border-border rounded-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-400/35 text-cyan-300 flex items-center justify-center shrink-0">
+                  <Share2 className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h3 id="loopa-share-project-title" className="text-sm font-bold truncate">
+                    Compartir «{shareProjectTarget.name}»
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    Elige cómo compartir o exportar este proyecto.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareProjectTarget(null)}
+                aria-label="Cerrar compartir"
+                className="p-1.5 rounded-lg bg-accent/60 hover:bg-accent text-muted-foreground hover:text-foreground"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = shareProjectTarget;
+                  setShareProjectTarget(null);
+                  void handleOpenUploadProjectToDb(target);
+                }}
+                className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl border border-cyan-400/35 bg-cyan-500/10 hover:bg-cyan-500/20 text-left transition-colors"
+              >
+                <CloudUpload className="w-4 h-4 text-cyan-300 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-foreground">Subir a BD Pública 3D</div>
+                  <div className="text-[11px] text-muted-foreground">Publica el modelo en tu catálogo compartido</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const target = shareProjectTarget;
+                  setShareProjectTarget(null);
+                  void handleShareProjectViaSync(target);
+                }}
+                className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl border border-border bg-surface-raised hover:bg-accent text-left transition-colors"
+              >
+                <Link2 className="w-4 h-4 text-primary shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-foreground">Sincronizar con otro dispositivo</div>
+                  <div className="text-[11px] text-muted-foreground">Genera código o QR para editarlo en otro equipo</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const target = shareProjectTarget;
+                  setShareProjectTarget(null);
+                  void handleExportProjectPngFromGallery(target);
+                }}
+                className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl border border-border bg-surface-raised hover:bg-accent text-left transition-colors"
+              >
+                <ImageDown className="w-4 h-4 text-emerald-400 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-foreground">Descargar PNG sin fondo</div>
+                  <div className="text-[11px] text-muted-foreground">Solo la escena 3D limpia y transparente</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const target = shareProjectTarget;
+                  setShareProjectTarget(null);
+                  setTimelapseTarget({ id: target.id, name: target.name });
+                }}
+                className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl border border-border bg-surface-raised hover:bg-accent text-left transition-colors"
+              >
+                <Film className="w-4 h-4 text-muted-foreground shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-foreground">Ver Timelapse</div>
+                  <div className="text-[11px] text-muted-foreground">Reproduce o comparte la creación paso a paso</div>
+                </div>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {projectSyncMode && (
         <ProjectSyncModal
           key={projectSyncMode}
           mode={projectSyncMode}
-          project={store.project}
-          onClose={() => setProjectSyncMode(null)}
+          project={syncHostProjectOverride ?? store.project}
+          onClose={() => {
+            setProjectSyncMode(null);
+            setSyncHostProjectOverride(null);
+          }}
           onSessionReady={(credentials) => {
             syncRevisionRef.current = credentials.revision ?? 0;
             setSyncCredentials(credentials);
@@ -4922,7 +5203,10 @@ export default function App() {
         currentPromptHint={galleryUploadTarget?.promptHint}
         projectNameHint={galleryUploadTarget?.projectName}
         sceneObjects={galleryUploadTarget?.sceneObjects ?? []}
-        onClose={() => setGalleryDbModalOpen(false)}
+        onClose={() => {
+          setGalleryDbModalOpen(false);
+          setGalleryUploadTarget(null);
+        }}
       />
 
       <OfflineIndicator />

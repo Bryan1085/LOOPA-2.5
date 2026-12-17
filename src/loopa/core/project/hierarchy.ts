@@ -999,9 +999,11 @@ export function normalizeProjectHierarchy(raw: unknown): ProjectData | null {
   const shouldMigrateFromYUp = candidate.coordinateSystem !== 'z-up';
   const now = Date.now();
   const baseId =
-    typeof candidate.id === 'string' && candidate.id
-      ? candidate.id
-      : createHierarchyId('proj');
+    typeof candidate.id === 'string' && candidate.id.trim()
+      ? candidate.id.trim()
+      : typeof candidate.id === 'number' && Number.isFinite(candidate.id)
+        ? String(candidate.id)
+        : createHierarchyId('proj');
   const baseName =
     typeof candidate.name === 'string' && candidate.name.trim()
       ? candidate.name

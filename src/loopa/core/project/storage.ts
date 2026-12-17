@@ -1056,7 +1056,7 @@ async function idbPut(
 
 async function idbDelete(
   storeName: string,
-  key: string,
+  key: IDBValidKey,
 ): Promise<{ ok: boolean; error?: string }> {
   const db = await openProjectsDb();
   if (!db) return { ok: true };
@@ -1070,6 +1070,11 @@ async function idbDelete(
           ok: false,
           error: tx.error?.message ?? 'Error al eliminar registro en IndexedDB.',
         });
+      tx.onabort = () =>
+        resolve({
+          ok: false,
+          error: tx.error?.message ?? 'Eliminación cancelada en IndexedDB.',
+        });
     } catch (err) {
       resolve({
         ok: false,
@@ -1077,6 +1082,52 @@ async function idbDelete(
       });
     }
   });
+}
+
+async function idbDeleteMatchingKeys(
+  storeName: string,
+  idSet: Set<string>,
+): Promise<{ ok: boolean; error?: string }> {
+  const db = await openProjectsDb();
+  if (!db || !db.objectStoreNames.contains(storeName)) return { ok: true };
+
+  // First try direct string keys, plus numeric conversions if applicable
+  for (const id of idSet) {
+    const directRes = await idbDelete(storeName, id);
+    if (!directRes.ok) return directRes;
+    const trimmed = id.trim();
+    if (trimmed !== id) {
+      const trimRes = await idbDelete(storeName, trimmed);
+      if (!trimRes.ok) return trimRes;
+    }
+    if (/^\d+$/.test(trimmed)) {
+      const numRes = await idbDelete(storeName, Number(trimmed));
+      if (!numRes.ok) return numRes;
+    }
+  }
+
+  // Sweep raw keys in case any legacy/malformed record matches by normalized string
+  const rawKeys = await new Promise<IDBValidKey[]>((resolve) => {
+    try {
+      const tx = db.transaction(storeName, 'readonly');
+      const req = tx.objectStore(storeName).getAllKeys();
+      req.onsuccess = () =>
+        resolve(Array.isArray(req.result) ? (req.result as IDBValidKey[]) : []);
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+
+  for (const rawKey of rawKeys) {
+    const normalizedKey = String(rawKey).trim();
+    if (idSet.has(String(rawKey)) || idSet.has(normalizedKey)) {
+      const res = await idbDelete(storeName, rawKey);
+      if (!res.ok) return res;
+    }
+  }
+
+  return { ok: true };
 }
 
 async function idbGetAllKeys(storeName: string): Promise<string[]> {
@@ -1233,8 +1284,14 @@ export async function copyTimelapseStoresForProject(
  * Cross-Platform Storage Adapter (Web IndexedDB + LocalStorage Mirror)
  * ========================================================================== */
 
+let storageMutationEpoch = 0;
+const deletingInProgressIds = new Set<string>();
+const deletedEpochById = new Map<string, number>();
+
 class WebProjectStorageAdapter implements ProjectStorageAdapter {
   async listProjects(): Promise<ProjectSummary[]> {
+    const startEpoch = storageMutationEpoch;
+    const db = await openProjectsDb();
     const [idbProjects, idbThumbs, recoveryIds] = await Promise.all([
       idbGetAll<ProjectData>(STORE_PROJECTS),
       idbGetAll<ThumbnailRecord>(STORE_THUMBNAILS),
@@ -1250,9 +1307,39 @@ class WebProjectStorageAdapter implements ProjectStorageAdapter {
 
     const recoverySet = new Set<string>(recoveryIds);
     const localList = listSavedProjects();
+    const idbNormalizedList: ProjectData[] = [];
+    const idbIdSet = new Set<string>();
+
+    for (const rawProj of idbProjects) {
+      const normalized = normalizeProjectHierarchy(rawProj);
+      if (!normalized) continue;
+      idbNormalizedList.push(normalized);
+      idbIdSet.add(normalized.id);
+    }
+
+    const wasDeletedDuringFlight = (id: string): boolean => {
+      if (deletingInProgressIds.has(id)) return true;
+      const deletedAtEpoch = deletedEpochById.get(id);
+      return deletedAtEpoch !== undefined && deletedAtEpoch > startEpoch;
+    };
+
     const byId = new Map<string, ProjectSummary>();
 
     for (const ls of localList) {
+      if (wasDeletedDuringFlight(ls.id)) continue;
+      const hasLocalPayload = Boolean(safeStorageGet(`${PROJECT_PREFIX}${ls.id}`));
+      const hasLocalRecovery = Boolean(safeStorageGet(`${RECOVERY_PREFIX}${ls.id}`));
+      const existsInIdb = idbIdSet.has(ls.id);
+      // If IndexedDB is active and this summary has zero backing data anywhere, drop ghost index entries
+      if (
+        db &&
+        !existsInIdb &&
+        !hasLocalPayload &&
+        !hasLocalRecovery &&
+        !recoverySet.has(ls.id)
+      ) {
+        continue;
+      }
       byId.set(ls.id, {
         ...ls,
         thumbnailDataUrl: thumbMap.get(ls.id) ?? ls.thumbnailDataUrl ?? null,
@@ -1260,9 +1347,8 @@ class WebProjectStorageAdapter implements ProjectStorageAdapter {
       });
     }
 
-    for (const rawProj of idbProjects) {
-      const normalized = normalizeProjectHierarchy(rawProj);
-      if (!normalized) continue;
+    for (const normalized of idbNormalizedList) {
+      if (wasDeletedDuringFlight(normalized.id)) continue;
       const summary = summarizeProject(normalized, recoverySet.has(normalized.id));
       const hydratedThumb =
         thumbMap.get(normalized.id) ?? normalized.thumbnailDataUrl ?? null;
@@ -1278,7 +1364,9 @@ class WebProjectStorageAdapter implements ProjectStorageAdapter {
     const merged = Array.from(byId.values()).sort(
       (a, b) => b.updatedAt - a.updatedAt,
     );
-    writeSummaryIndex(merged);
+    if (storageMutationEpoch === startEpoch) {
+      writeSummaryIndex(merged);
+    }
     return merged;
   }
 
@@ -1289,6 +1377,13 @@ class WebProjectStorageAdapter implements ProjectStorageAdapter {
       createBackup?: boolean;
     },
   ): Promise<SaveOperationResult> {
+    if (deletingInProgressIds.has(project.id)) {
+      return {
+        ok: false,
+        error: 'El proyecto está siendo eliminado.',
+        quotaExceeded: false,
+      };
+    }
     const now = Date.now();
     const nextThumb =
       options?.thumbnailDataUrl !== undefined
@@ -1372,9 +1467,22 @@ class WebProjectStorageAdapter implements ProjectStorageAdapter {
       return idbFailure;
     }
 
+    if (deletingInProgressIds.has(updated.id)) {
+      return {
+        ok: false,
+        error: 'El proyecto está siendo eliminado.',
+        quotaExceeded: false,
+      };
+    }
+
+    storageMutationEpoch += 1;
+    deletedEpochById.delete(updated.id);
+
     safeStorageSet(ACTIVE_PROJECT_KEY, updated.id);
     const nextSummary = summarizeProject(updated, false);
-    const existingList = listSavedProjects().filter((p) => p.id !== updated.id);
+    const existingList = listSavedProjects().filter(
+      (p) => p.id !== updated.id && !deletingInProgressIds.has(p.id),
+    );
     writeSummaryIndex([nextSummary, ...existingList]);
 
     return {
@@ -1423,24 +1531,74 @@ class WebProjectStorageAdapter implements ProjectStorageAdapter {
   async deleteProjects(
     projectIds: string[],
   ): Promise<{ ok: boolean; error?: string }> {
-    const idSet = new Set(projectIds);
+    const cleanedIds = Array.from(
+      new Set(
+        projectIds
+          .map((id) => (typeof id === 'string' ? id : String(id)))
+          .filter((id) => id.length > 0),
+      ),
+    );
+    if (cleanedIds.length === 0) return { ok: true };
+
+    const idSet = new Set<string>();
+    for (const id of cleanedIds) {
+      idSet.add(id);
+      if (id.trim()) idSet.add(id.trim());
+    }
+
+    storageMutationEpoch += 1;
     for (const id of idSet) {
+      deletingInProgressIds.add(id);
+      deletedEpochById.set(id, storageMutationEpoch);
       safeStorageRemove(`${PROJECT_PREFIX}${id}`);
       safeStorageRemove(`${RECOVERY_PREFIX}${id}`);
-      if (safeStorageGet(ACTIVE_PROJECT_KEY) === id) {
+      safeStorageRemove(`loopa_code_chats_v1:${id}`);
+      const activeId = safeStorageGet(ACTIVE_PROJECT_KEY);
+      if (activeId && idSet.has(activeId)) {
         safeStorageRemove(ACTIVE_PROJECT_KEY);
       }
-      await Promise.all([
-        idbDelete(STORE_PROJECTS, id),
-        idbDelete(STORE_THUMBNAILS, id),
-        idbDelete(STORE_RECOVERY, id),
-        idbDelete(STORE_BACKUPS, id),
-        deleteTimelapseStoresForProject(id),
-      ]);
     }
-    const remaining = listSavedProjects().filter((p) => !idSet.has(p.id));
-    writeSummaryIndex(remaining);
-    return { ok: true };
+
+    // Immediately prune summary index synchronously before IDB operations
+    writeSummaryIndex(
+      listSavedProjects().filter((p) => !idSet.has(p.id) && !idSet.has(p.id.trim())),
+    );
+
+    try {
+      const [projRes, thumbRes, recRes, backupRes] = await Promise.all([
+        idbDeleteMatchingKeys(STORE_PROJECTS, idSet),
+        idbDeleteMatchingKeys(STORE_THUMBNAILS, idSet),
+        idbDeleteMatchingKeys(STORE_RECOVERY, idSet),
+        idbDeleteMatchingKeys(STORE_BACKUPS, idSet),
+        ...Array.from(idSet).map((id) => deleteTimelapseStoresForProject(id)),
+      ]);
+
+      const firstFailure = [projRes, thumbRes, recRes, backupRes].find((r) => !r.ok);
+      if (firstFailure) {
+        return {
+          ok: false,
+          error:
+            firstFailure.error ??
+            'No se pudo eliminar completamente el proyecto de IndexedDB.',
+        };
+      }
+
+      storageMutationEpoch += 1;
+      for (const id of idSet) {
+        deletedEpochById.set(id, storageMutationEpoch);
+        safeStorageRemove(`${PROJECT_PREFIX}${id}`);
+        safeStorageRemove(`${RECOVERY_PREFIX}${id}`);
+        safeStorageRemove(`loopa_code_chats_v1:${id}`);
+      }
+      writeSummaryIndex(
+        listSavedProjects().filter((p) => !idSet.has(p.id) && !idSet.has(p.id.trim())),
+      );
+      return { ok: true };
+    } finally {
+      for (const id of idSet) {
+        deletingInProgressIds.delete(id);
+      }
+    }
   }
 
   async listFolders(): Promise<ProjectFolder[]> {
@@ -1614,6 +1772,43 @@ export async function loadProjectFromAnyStorage(
   projectId: string,
 ): Promise<ProjectData | null> {
   return projectStorage.loadProject(projectId);
+}
+
+export async function updateProjectThumbnailOnlyAsync(
+  projectId: string,
+  thumbnailDataUrl: string,
+): Promise<boolean> {
+  if (!thumbnailDataUrl || deletingInProgressIds.has(projectId)) return false;
+  const loaded = await projectStorage.loadProject(projectId);
+  if (!loaded || deletingInProgressIds.has(projectId)) return false;
+
+  const now = Date.now();
+  const updated: ProjectData = {
+    ...loaded,
+    thumbnailDataUrl,
+    thumbnailUpdatedAt: now,
+  };
+
+  const db = await openProjectsDb();
+  if (db) {
+    await idbPut(STORE_PROJECTS, updated);
+    await idbPut(STORE_THUMBNAILS, {
+      projectId,
+      dataUrl: thumbnailDataUrl,
+      updatedAt: now,
+    } satisfies ThumbnailRecord);
+  }
+
+  if (safeStorageGet(`${PROJECT_PREFIX}${projectId}`)) {
+    safeStorageSet(`${PROJECT_PREFIX}${projectId}`, JSON.stringify(updated));
+  }
+
+  const index = listSavedProjects();
+  const nextIndex = index.map((item) =>
+    item.id === projectId ? { ...item, thumbnailDataUrl } : item,
+  );
+  writeSummaryIndex(nextIndex);
+  return true;
 }
 
 export async function renameSavedProjectAsync(

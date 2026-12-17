@@ -42,7 +42,15 @@ import {
   type LocalGeometryDesign,
 } from '../core/code/localGeometryGenerator';
 import { parseLoopaCodeModel } from '../core/code/codeTransfer';
-import { generateLoopaCodeOnline } from '../core/code/codeGenerationClient';
+import {
+  AI_PROVIDERS_CATALOG,
+  type AiProviderId,
+  type CodeApiProviderStatus,
+} from '../core/code/aiProvidersCatalog';
+import {
+  fetchCodeGenerationStatus,
+  generateLoopaCodeOnline,
+} from '../core/code/codeGenerationClient';
 import { evaluateLoopaCode } from '../core/code/codeSandbox';
 import { LOOPA_CODE_TEMPLATES } from '../core/code/codeTemplates';
 import type {
@@ -61,6 +69,8 @@ import type {
 import {
   deleteLearnedModel,
   fetchLearnedModels,
+  fetchPublicLearnedModels,
+  findStrongLearnedMatch,
   incrementLearnedModelUsage,
   reconstructDesignFromLearnedModelAsync,
   selectRelevantLearnedExamples,
@@ -192,6 +202,7 @@ function createMessage(
   text: string,
   isError = false,
   provider?: CodeChatMessage['provider'],
+  modelLabel?: string,
 ): CodeChatMessage {
   return {
     id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
@@ -200,6 +211,7 @@ function createMessage(
     createdAt: Date.now(),
     ...(isError ? { isError: true } : {}),
     ...(provider ? { provider } : {}),
+    ...(modelLabel ? { modelLabel } : {}),
   };
 }
 
@@ -254,6 +266,12 @@ export function LoopaCodeWorkspace({
   const [isSourceRunning, setIsSourceRunning] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [codeApiAvailable, setCodeApiAvailable] = useState<boolean | null>(null);
+  const [aiProviders, setAiProviders] = useState<CodeApiProviderStatus[]>([]);
+  const [activeDefaultAi, setActiveDefaultAi] = useState<{
+    provider: AiProviderId;
+    model: string;
+  } | null>(null);
+  const [selectedAiChoice, setSelectedAiChoice] = useState<string>('auto');
   const [showGeneratedCode, setShowGeneratedCode] = useState(true);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -303,14 +321,13 @@ export function LoopaCodeWorkspace({
   }, [projectId]);
 
   const refreshCloudModels = async () => {
-    if (!authReady || !user) {
-      setCloudModels([]);
-      return;
-    }
     setIsLoadingCloudModels(true);
     setCloudDbError(null);
     try {
-      const records = await fetchLearnedModels(user.uid);
+      const records =
+        authReady && user
+          ? await fetchLearnedModels(user.uid)
+          : await fetchPublicLearnedModels(50);
       setCloudModels(records);
     } catch (loadErr) {
       setCloudDbError(
@@ -332,18 +349,15 @@ export function LoopaCodeWorkspace({
     let active = true;
     const checkApi = async () => {
       try {
-        const response = await fetch('/api/code/status');
-        if (!response.ok) throw new Error('AI status unavailable');
-        const status: unknown = await response.json();
-        if (
-          !status ||
-          typeof status !== 'object' ||
-          !('available' in status) ||
-          typeof status.available !== 'boolean'
-        ) {
-          throw new Error('Invalid AI status');
+        const status = await fetchCodeGenerationStatus();
+        if (!active) return;
+        setCodeApiAvailable(status.available);
+        if (Array.isArray(status.providers)) {
+          setAiProviders(status.providers);
         }
-        if (active) setCodeApiAvailable(status.available);
+        if (status.activeDefault) {
+          setActiveDefaultAi(status.activeDefault);
+        }
       } catch {
         if (active) setCodeApiAvailable(false);
       }
@@ -564,30 +578,77 @@ export function LoopaCodeWorkspace({
       messages,
     });
 
+    const explicitChoice =
+      selectedAiChoice !== 'auto' && selectedAiChoice.includes('::')
+        ? (() => {
+            const [prov, ...rest] = selectedAiChoice.split('::');
+            return {
+              provider: prov as AiProviderId,
+              model: rest.join('::'),
+            };
+          })()
+        : null;
+
     let usedOnline = false;
+    let usedModelLabel: string | undefined;
     try {
       let onlineAvailable = codeApiAvailable;
       if (onlineAvailable === null) {
         try {
-          const statusResponse = await fetch('/api/code/status');
-          if (!statusResponse.ok) throw new Error('AI status unavailable');
-          const status: unknown = await statusResponse.json();
-          onlineAvailable =
-            status !== null &&
-            typeof status === 'object' &&
-            'available' in status &&
-            typeof status.available === 'boolean' &&
-            status.available;
+          const status = await fetchCodeGenerationStatus();
+          onlineAvailable = status.available;
+          if (Array.isArray(status.providers)) setAiProviders(status.providers);
+          if (status.activeDefault) setActiveDefaultAi(status.activeDefault);
         } catch {
           onlineAvailable = false;
         }
         setCodeApiAvailable(onlineAvailable);
       }
 
+      if (explicitChoice && aiProviders.length > 0) {
+        const chosenProv = aiProviders.find((p) => p.id === explicitChoice.provider);
+        if (chosenProv && !chosenProv.configured) {
+          throw new Error(
+            `${chosenProv.label} no está conectado aún. Agrega ${chosenProv.envVarName} en Settings > Secrets (o en .env en el servidor) para usarlo.`,
+          );
+        }
+      }
+
+      const catalogList: CodeApiProviderStatus[] =
+        aiProviders.length > 0
+          ? aiProviders
+          : AI_PROVIDERS_CATALOG.map((p) => ({ ...p, configured: false }));
+      const resolvedForBadge =
+        explicitChoice ??
+        activeDefaultAi ??
+        null;
+      if (onlineAvailable && resolvedForBadge) {
+        const provMeta = catalogList.find((p) => p.id === resolvedForBadge.provider);
+        const modMeta = provMeta?.models.find((m) => m.id === resolvedForBadge.model);
+        usedModelLabel = modMeta
+          ? modMeta.label
+          : provMeta
+            ? `${provMeta.shortLabel} (${resolvedForBadge.model})`
+            : resolvedForBadge.model;
+      }
+
+      let activeCloudModels = cloudModels;
+      if (activeCloudModels.length === 0) {
+        try {
+          activeCloudModels =
+            authReady && user
+              ? await fetchLearnedModels(user.uid)
+              : await fetchPublicLearnedModels(50);
+          if (activeCloudModels.length > 0) setCloudModels(activeCloudModels);
+        } catch {
+          // Keep going gracefully without blocking generation
+        }
+      }
+
       usedOnline = onlineAvailable;
       const relevantExamples =
-        cloudModels.length > 0
-          ? selectRelevantLearnedExamples(cloudModels, request, 6)
+        activeCloudModels.length > 0
+          ? selectRelevantLearnedExamples(activeCloudModels, request, 6)
           : [];
       const isChristmasPrompt =
         /\b(navidad|navidena|navideno|christmas|xmas)\b/i.test(
@@ -599,6 +660,12 @@ export function LoopaCodeWorkspace({
       if (onlineAvailable) {
         design = await generateLoopaCodeOnline({
           prompt: request,
+          ...(explicitChoice
+            ? {
+                provider: explicitChoice.provider,
+                model: explicitChoice.model,
+              }
+            : {}),
           ...(activeChat.design ? { currentModel: activeChat.design } : {}),
           ...(relevantExamples.length > 0
             ? { learnedExamples: relevantExamples }
@@ -626,10 +693,14 @@ export function LoopaCodeWorkspace({
         } else {
           design = generateLocalGeometry(request);
         }
+      } else if (!activeChat.design) {
+        const strongMatch = findStrongLearnedMatch(activeCloudModels, request);
+        const learnedDesign = strongMatch
+          ? await reconstructDesignFromLearnedModelAsync(strongMatch)
+          : null;
+        design = learnedDesign ?? generateLocalGeometry(request);
       } else {
-        design = activeChat.design
-          ? applyLocalGeometryEdit(activeChat.design, request)
-          : generateLocalGeometry(request);
+        design = applyLocalGeometryEdit(activeChat.design, request);
       }
 
       if (onlineAvailable && relevantExamples.length > 0) {
@@ -684,6 +755,7 @@ export function LoopaCodeWorkspace({
             assistantText,
             false,
             onlineAvailable ? 'online' : 'local',
+            usedModelLabel,
           ),
         ],
         design,
@@ -695,8 +767,8 @@ export function LoopaCodeWorkspace({
         design
           ? onlineAvailable
             ? relevantExamples.length > 0
-              ? `Geometría generada con IA usando ${relevantExamples.length} modelo(s) aprendido(s) de la BD.`
-              : 'Geometría generada con IA. Puedes seguir pidiendo cambios.'
+              ? `Geometría generada con ${usedModelLabel ?? 'IA'} usando ${relevantExamples.length} modelo(s) aprendido(s) de la BD.`
+              : `Geometría generada con ${usedModelLabel ?? 'IA'}. Puedes seguir pidiendo cambios.`
             : 'Geometría actualizada localmente. Puedes seguir pidiendo cambios.'
           : activeChat.linkedObjectId
             ? 'Geometría eliminada del chat y del proyecto.'
@@ -717,6 +789,7 @@ export function LoopaCodeWorkspace({
               message,
               true,
               usedOnline ? 'online' : 'local',
+              usedModelLabel,
             ),
           ],
         });
@@ -835,55 +908,6 @@ export function LoopaCodeWorkspace({
     setIsViewerOpen(true);
   };
 
-  const handleLoadChristmasScene = async () => {
-    if (!activeChat || isGenerating) return;
-    const christmasTpl = LOOPA_CODE_TEMPLATES.find(
-      (t) => t.id === 'js-christmas-scene',
-    );
-    if (!christmasTpl) return;
-    setIsGenerating(true);
-    setError(null);
-    try {
-      const evalRes = await evaluateLoopaCode('javascript', christmasTpl.code);
-      if (!evalRes.ok || evalRes.parts.length === 0) {
-        throw new Error(
-          evalRes.errors.join(' ') || 'No se pudo construir la escena navideña.',
-        );
-      }
-      const nextDesign = createProceduralGeometryDesign({
-        id: `christmas_${Date.now().toString(36)}`,
-        name: evalRes.title,
-        summary:
-          'Escena navideña procedural generada con lathe, sweep, loft, mirror y displace (árbol, guirnalda, esferas, muñeco de nieve, regalos, bastones y cabaña).',
-        language: 'javascript',
-        proceduralCode: christmasTpl.code,
-        previewParts: evalRes.parts,
-      });
-      persistChat({
-        ...activeChat,
-        title: makeChatTitle('Escena navideña'),
-        messages: [
-          ...activeChat.messages,
-          createMessage('user', 'Hazme una escena navideña procedural'),
-          createMessage('assistant', nextDesign.summary, false, 'local'),
-        ],
-        design: nextDesign,
-      });
-      onSelectDisplayMode?.('material');
-      setIsViewerOpen(true);
-      setShowGeneratedCode(true);
-      setNotice('Escena navideña procedural lista en Material Preview.');
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo cargar la escena navideña.',
-      );
-    } finally {
-      setIsGenerating(false);
-    }
-  };
-
   const handleImportCode = () => {
     if (!activeChat) return;
     try {
@@ -950,7 +974,7 @@ export function LoopaCodeWorkspace({
           >
             <Database className="h-4 w-4" />
             <span className="hidden sm:inline">
-              {user ? `Base de Datos (${cloudModels.length})` : 'Conectar BD'}
+              {`Base de Datos (${cloudModels.length})`}
             </span>
           </button>
           <button
@@ -960,11 +984,21 @@ export function LoopaCodeWorkspace({
               setDbModalOpen(true);
             }}
             className="flex h-9 items-center gap-1.5 rounded-lg border border-emerald-400/30 px-3 text-xs font-semibold text-emerald-200 hover:bg-emerald-400/10"
-            title="Subir modelo actual o del proyecto a Firestore"
+            title="Subir modelo o archivo 3D (.obj, .stl, .fbx, .dae) a Firestore"
           >
             <CloudUpload className="h-4 w-4" />
             <span className="hidden md:inline">Subir modelo</span>
           </button>
+          <a
+            href="/library"
+            target="_blank"
+            rel="noreferrer"
+            className="flex h-9 items-center gap-2 rounded-lg border border-cyan-400/25 px-3 text-xs font-semibold text-cyan-100 hover:bg-cyan-400/5"
+            title="Abrir biblioteca comunitaria web"
+          >
+            <ExternalLink className="h-4 w-4" />
+            <span className="hidden lg:inline">BD Pública Web</span>
+          </a>
           <a
             href="/code"
             target="_blank"
@@ -1246,7 +1280,7 @@ export function LoopaCodeWorkspace({
                 </div>
                 <p className="mt-1 text-[9px] leading-relaxed text-slate-500">
                   {user
-                    ? 'Gemini usa tus modelos subidos como referencia al generar.'
+                    ? 'Gemini, ChatGPT, Claude y demás modelos usan tus diseños subidos como referencia.'
                     : 'Conecta Google para subir modelos y entrenar a la IA.'}
                 </p>
                 {cloudModels.slice(0, 3).map((model) => (
@@ -1296,20 +1330,59 @@ export function LoopaCodeWorkspace({
             </aside>
 
             <section className="flex min-w-0 flex-1 flex-col">
-              <div className="flex items-center justify-between gap-2 border-b border-[#252a35] px-3 py-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#252a35] px-3 py-2.5">
                 <div className="min-w-0">
                   <h2 className="truncate text-xs font-bold">
                     {activeChat?.title ?? 'Chat local'}
                   </h2>
                   <p className="mt-0.5 truncate text-[10px] text-slate-500">
                     {codeApiAvailable
-                      ? 'Conectado con Gemini IA en el servidor'
+                      ? 'Conectado con Tripo AI, Gemini, ChatGPT, Claude y más en el servidor'
                       : codeApiAvailable === false
-                        ? 'Sin GEMINI_API_KEY en el servidor · modo local'
-                        : 'Comprobando conexión con Gemini…'}
+                        ? 'Sin claves de IA en el servidor · modo local'
+                        : 'Comprobando modelos de IA…'}
                   </p>
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                  <select
+                    aria-label="Modelo de IA"
+                    value={selectedAiChoice}
+                    onChange={(event) => setSelectedAiChoice(event.target.value)}
+                    className="h-8 max-w-[230px] rounded-lg border border-[#303642] bg-[#0b0e14] px-2 text-[10px] font-medium text-slate-200 outline-none focus:border-cyan-400/60"
+                    title="Elegir modelo de IA para modelado 3D (Tripo AI, Gemini, ChatGPT, Claude, DeepSeek, Groq, OpenRouter, Grok)"
+                  >
+                    <option value="auto">
+                      {activeDefaultAi
+                        ? `Automático · ${activeDefaultAi.model}`
+                        : 'Automático · IA del servidor'}
+                    </option>
+                    {(aiProviders.length > 0
+                      ? aiProviders
+                      : AI_PROVIDERS_CATALOG.map((p) => ({
+                          ...p,
+                          configured: false,
+                        }))
+                    ).map((provider) => (
+                      <optgroup
+                        key={provider.id}
+                        label={`${provider.label} ${
+                          provider.configured
+                            ? '(conectado)'
+                            : `(falta ${provider.envVarName})`
+                        }`}
+                      >
+                        {provider.models.map((modelOption) => (
+                          <option
+                            key={`${provider.id}::${modelOption.id}`}
+                            value={`${provider.id}::${modelOption.id}`}
+                          >
+                            {modelOption.label}
+                            {provider.configured ? '' : ' · sin clave'}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
                   <button
                     type="button"
                     onClick={() => setIsViewerOpen(true)}
@@ -1343,6 +1416,19 @@ export function LoopaCodeWorkspace({
                 </div>
               </div>
 
+              {selectedAiChoice !== 'auto' &&
+                aiProviders.length > 0 &&
+                (() => {
+                  const chosenId = selectedAiChoice.split('::')[0];
+                  const chosen = aiProviders.find((p) => p.id === chosenId);
+                  if (!chosen || chosen.configured) return null;
+                  return (
+                    <div className="border-b border-amber-400/20 bg-amber-500/10 px-3 py-1.5 text-[10px] text-amber-200">
+                      {chosen.label} requiere configurar <strong>{chosen.envVarName}</strong> en Settings &gt; Secrets (o en .env) para activarse en el servidor.
+                    </div>
+                  );
+                })()}
+
               <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:p-5">
                 {isLoading ? (
                   <p className="text-xs text-slate-500">Cargando conversaciones…</p>
@@ -1365,7 +1451,9 @@ export function LoopaCodeWorkspace({
                           <span className="mb-1 flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-cyan-300">
                             <Sparkles className="h-3 w-3" />
                             {message.provider === 'online'
-                              ? 'LOOPA IA'
+                              ? message.modelLabel
+                                ? `LOOPA · ${message.modelLabel}`
+                                : 'LOOPA IA'
                               : 'LOOPA local'}
                           </span>
                         )}
@@ -1380,17 +1468,10 @@ export function LoopaCodeWorkspace({
                     </div>
                     <h3 className="mt-4 text-sm font-bold">¿Qué diseñamos?</h3>
                     <p className="mt-2 max-w-sm text-[11px] leading-relaxed text-slate-500">
-                      Describe desde un objeto sencillo hasta una escena completa en
-                      JavaScript procedural (lathe, sweep, loft, ruido 3D) y materiales PBR.
+                      Describe cualquier objeto o escena 3D en lenguaje natural. La IA
+                      genera scripts JavaScript procedurales y consulta los modelos
+                      subidos en la base de datos.
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => void handleLoadChristmasScene()}
-                      disabled={isGenerating}
-                      className="mt-4 rounded-lg border border-emerald-400/35 bg-emerald-500/10 px-3 py-2 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20"
-                    >
-                      Cargar Escena Navideña procedural
-                    </button>
                   </div>
                 )}
                 {isGenerating && (

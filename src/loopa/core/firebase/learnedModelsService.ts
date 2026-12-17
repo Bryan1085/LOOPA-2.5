@@ -32,6 +32,12 @@ import {
   handleFirestoreError,
   OperationType,
 } from './firebaseApp';
+import {
+  buildProceduralScriptFromProfile,
+  extractGeometryProfileFromMesh,
+  extractGeometryProfileFromPositions,
+  type LearnedGeometryProfile,
+} from './meshLearningProfile';
 
 export const LEARNED_MODELS_COLLECTION = 'learnedModels';
 export const MAX_MODEL_NAME_LENGTH = 120;
@@ -126,6 +132,7 @@ export interface LearnedModelPromptExample {
   boundsSize: Vec3;
   proceduralLanguage?: LearnedProceduralLanguage;
   proceduralCode?: string;
+  geometryProfile?: LearnedGeometryProfile;
   parts: LearnedModelPart[];
 }
 
@@ -511,6 +518,33 @@ function parseDocToRecord(
   };
 }
 
+export async function fetchPublicLearnedModels(
+  maxCount = 50,
+): Promise<LearnedModelRecord[]> {
+  const db = getFirestoreDb();
+  const colRef = collection(db, LEARNED_MODELS_COLLECTION);
+  const byId = new Map<string, LearnedModelRecord>();
+
+  try {
+    const publicSnap = await getDocs(
+      query(colRef, where('visibility', '==', 'public'), limit(maxCount)),
+    );
+    for (const docSnap of publicSnap.docs) {
+      const record = parseDocToRecord(
+        docSnap.id,
+        docSnap.data() as Record<string, unknown>,
+      );
+      if (record) byId.set(record.id, record);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, LEARNED_MODELS_COLLECTION);
+  }
+
+  return Array.from(byId.values()).sort(
+    (a, b) => b.updatedAtMs - a.updatedAtMs,
+  );
+}
+
 export async function fetchLearnedModels(
   uid: string,
 ): Promise<LearnedModelRecord[]> {
@@ -561,16 +595,26 @@ export async function uploadLearnedModel(
   const authorName = (user.displayName?.trim() || 'Creador LOOPA').slice(0, 100);
   const tags = sanitizeTags(input.tags);
   const parts = sanitizeParts(input.parts);
-  const proceduralLanguage =
+  let proceduralLanguage =
     input.proceduralLanguage === 'javascript' ||
     input.proceduralLanguage === 'json' ||
     input.proceduralLanguage === 'primitives'
       ? input.proceduralLanguage
       : undefined;
-  const proceduralCode =
+  let proceduralCode =
     typeof input.proceduralCode === 'string' && input.proceduralCode.trim().length > 0
       ? input.proceduralCode.trim().slice(0, MAX_PROCEDURAL_CODE_LENGTH)
       : undefined;
+  if (!proceduralCode) {
+    const profile = extractGeometryProfileFromMesh(input.mesh);
+    const synthesized = profile
+      ? buildProceduralScriptFromProfile(name, profile)
+      : null;
+    if (synthesized) {
+      proceduralLanguage = 'javascript';
+      proceduralCode = synthesized.slice(0, MAX_PROCEDURAL_CODE_LENGTH);
+    }
+  }
   const { meshData, stats, omittedDenseMesh } = serializeMeshForFirestore(
     input.mesh,
   );
@@ -737,12 +781,15 @@ export function selectRelevantLearnedExamples(
     }
     const recipeBonus = model.proceduralCode
       ? 2.0
-      : model.parts.length > 0
-        ? 1.5
-        : 0.2;
+      : model.meshData
+        ? 1.75
+        : model.parts.length > 0
+          ? 1.5
+          : 0.2;
     const usageBonus = Math.min(2, model.learnedUsageCount * 0.15);
     return {
       model,
+      matchCount,
       score: matchCount * 5 + recipeBonus + usageBonus,
     };
   });
@@ -752,20 +799,55 @@ export function selectRelevantLearnedExamples(
     return b.model.updatedAtMs - a.model.updatedAtMs;
   });
 
-  return scored.slice(0, maxCount).map(({ model }) => ({
-    id: model.id,
-    name: model.name,
-    category: model.category,
-    prompt: model.prompt.slice(0, 320),
-    summary: model.summary.slice(0, 320),
-    tags: model.tags.slice(0, 8),
-    boundsSize: model.stats.boundsSize,
-    ...(model.proceduralLanguage
-      ? { proceduralLanguage: model.proceduralLanguage }
-      : {}),
-    ...(model.proceduralCode
-      ? { proceduralCode: model.proceduralCode.slice(0, 6000) }
-      : {}),
-    parts: model.parts.slice(0, 20),
-  }));
+  return scored.slice(0, maxCount).map(({ model }) => {
+    const geometryProfile = model.meshData
+      ? extractGeometryProfileFromPositions(model.meshData.positions)
+      : undefined;
+    return {
+      id: model.id,
+      name: model.name,
+      category: model.category,
+      prompt: model.prompt.slice(0, 320),
+      summary: model.summary.slice(0, 320),
+      tags: model.tags.slice(0, 8),
+      boundsSize: model.stats.boundsSize,
+      ...(model.proceduralLanguage
+        ? { proceduralLanguage: model.proceduralLanguage }
+        : {}),
+      ...(model.proceduralCode
+        ? { proceduralCode: model.proceduralCode.slice(0, 6000) }
+        : {}),
+      ...(geometryProfile ? { geometryProfile } : {}),
+      parts: model.parts.slice(0, 20),
+    };
+  });
+}
+
+export function findStrongLearnedMatch(
+  models: LearnedModelRecord[],
+  prompt: string,
+): LearnedModelRecord | null {
+  if (models.length === 0) return null;
+  const queryTokens = tokenizeForLearning(prompt);
+  if (queryTokens.length === 0) return null;
+
+  let best: { model: LearnedModelRecord; ratio: number; matches: number } | null = null;
+  for (const model of models) {
+    if (!model.meshData && !model.proceduralCode && model.parts.length === 0) continue;
+    const haystack = new Set([
+      ...tokenizeForLearning(model.name),
+      ...tokenizeForLearning(model.prompt),
+      ...model.tags.flatMap((t) => tokenizeForLearning(t)),
+    ]);
+    let matches = 0;
+    for (const token of queryTokens) {
+      if (haystack.has(token)) matches++;
+    }
+    if (matches === 0) continue;
+    const ratio = matches / queryTokens.length;
+    if (!best || matches > best.matches || (matches === best.matches && ratio > best.ratio)) {
+      best = { model, ratio, matches };
+    }
+  }
+  return best && (best.matches >= 2 || best.ratio >= 0.5) ? best.model : null;
 }

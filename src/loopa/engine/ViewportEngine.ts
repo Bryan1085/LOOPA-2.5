@@ -38,7 +38,7 @@ import {
   VertexSlidePlan,
   VertexSlideRailPair,
 } from '../core/mesh/slideTools';
-import { encodeProjectThumbnailFromCanvas } from '../core/project/thumbnail';
+import { cropCanvasToTransparentPng } from '../core/io/pngExport';
 import {
   DEFAULT_MATERIAL_COLOR,
   DEFAULT_MATERIAL_METALLIC,
@@ -7240,11 +7240,23 @@ export class ViewportEngine {
   }
 
   public captureThumbnailDataUrl(width = 480, height = 320): string | null {
+    const maxDim = Math.max(256, width, height);
+    return this.captureTransparentPngDataUrl(null, maxDim);
+  }
+
+  public captureTransparentPngDataUrl(
+    targetObjectIds?: Set<string> | null,
+    maxDimension?: number,
+  ): string | null {
     if (this.disposed) return null;
     const tHelper = this.transformControls.getHelper();
     const rHelper = this.rotateGizmoControls.getHelper();
     const sHelper = this.scaleGizmoControls.getHelper();
 
+    const prevBackground = this.scene.background;
+    const prevFog = this.scene.fog;
+    const prevGridVis = this.gridHelper.visible;
+    const prevAxesVis = this.axesGroup.visible;
     const prevTVis = tHelper.visible;
     const prevRVis = rHelper.visible;
     const prevSVis = sHelper.visible;
@@ -7252,8 +7264,26 @@ export class ViewportEngine {
     const prevRingVis = this.proportionalRing.visible;
     const prevSculptCursorVis = this.sculptCursorGroup.visible;
     const prevSculptMirrorVis = this.sculptCursorMirrorGroup.visible;
+    const prevMergeCursorVis = this.mergeCursorMarker.visible;
+    const prevClearColor = new THREE.Color();
+    this.renderer.getClearColor(prevClearColor);
+    const prevClearAlpha = this.renderer.getClearAlpha();
+
+    const prevObjVis = new Map<string, boolean>();
+    if (targetObjectIds && targetObjectIds.size > 0) {
+      for (const [objId, visual] of this.visuals.entries()) {
+        prevObjVis.set(objId, visual.group.visible);
+        if (!targetObjectIds.has(objId)) {
+          visual.group.visible = false;
+        }
+      }
+    }
 
     try {
+      this.scene.background = null;
+      this.scene.fog = null;
+      this.gridHelper.visible = false;
+      this.axesGroup.visible = false;
       tHelper.visible = false;
       rHelper.visible = false;
       sHelper.visible = false;
@@ -7261,12 +7291,23 @@ export class ViewportEngine {
       this.proportionalRing.visible = false;
       this.sculptCursorGroup.visible = false;
       this.sculptCursorMirrorGroup.visible = false;
+      this.mergeCursorMarker.visible = false;
 
+      this.renderer.setClearColor(0x000000, 0);
+      this.renderer.clear();
       this.renderer.render(this.scene, this.activeCamera);
-      return encodeProjectThumbnailFromCanvas(this.renderer.domElement, width, height);
+      return cropCanvasToTransparentPng(this.renderer.domElement, 20, maxDimension);
     } catch {
       return null;
     } finally {
+      for (const [objId, wasVisible] of prevObjVis.entries()) {
+        const visual = this.visuals.get(objId);
+        if (visual) visual.group.visible = wasVisible;
+      }
+      this.scene.background = prevBackground;
+      this.scene.fog = prevFog;
+      this.gridHelper.visible = prevGridVis;
+      this.axesGroup.visible = prevAxesVis;
       tHelper.visible = prevTVis;
       rHelper.visible = prevRVis;
       sHelper.visible = prevSVis;
@@ -7274,6 +7315,8 @@ export class ViewportEngine {
       this.proportionalRing.visible = prevRingVis;
       this.sculptCursorGroup.visible = prevSculptCursorVis;
       this.sculptCursorMirrorGroup.visible = prevSculptMirrorVis;
+      this.mergeCursorMarker.visible = prevMergeCursorVis;
+      this.renderer.setClearColor(prevClearColor, prevClearAlpha);
       if (!this.paused) {
         this.requestRender();
       }

@@ -134,17 +134,30 @@ describe('Gemini LOOPA CODE recipe validation', () => {
     };
     const adapter = createGeminiCodeGenerationAdapter(client);
     await adapter.generate({
-      prompt: 'Crea un robot inspirado en mis modelos',
+      prompt: 'Crea un jarrón inspirado en mis modelos',
       referenceImages: [],
       learnedExamples: [
         {
           id: 'lm_1',
-          name: 'Dron compacto',
-          category: 'mechanical',
-          prompt: 'Dron con 4 rotores',
-          summary: 'Cuerpo central y cuatro brazos.',
+          name: 'Jarrón de Vidrio',
+          category: 'prop',
+          prompt: 'Jarrón curvo de vidrio',
+          summary: 'Silueta de revolución con cuello estrecho.',
           proceduralLanguage: 'javascript',
           proceduralCode: 'function build(loopa){ return loopa.mesh.createCube(1); }',
+          geometryProfile: {
+            boundsSize: [0.9, 0.9, 1.8],
+            verticalAxis: 'z',
+            isLatheLike: true,
+            recommendedOp: 'lathe',
+            slices: [{ z: 0, rx: 0.35, ry: 0.35, rAvg: 0.35 }],
+            suggestedLatheProfile: [
+              [0.35, 0],
+              [0.52, 0.7],
+              [0.2, 1.4],
+              [0.3, 1.8],
+            ],
+          },
           parts: [
             {
               shape: 'cube',
@@ -159,8 +172,9 @@ describe('Gemini LOOPA CODE recipe validation', () => {
     });
 
     expect(capturedText).toContain('MODELOS APRENDIDOS DE LA BASE DE DATOS');
-    expect(capturedText).toContain('Dron compacto');
+    expect(capturedText).toContain('Jarrón de Vidrio');
     expect(capturedText).toContain('function build(loopa)');
+    expect(capturedText).toContain('suggestedLatheProfile');
   });
 
   it('evaluates full procedural JavaScript mode and custom JSON mode with PBR colors', async () => {

@@ -114,4 +114,40 @@ describe('Galería: subir proyecto a la base de datos', () => {
     expect(nameInput.value).toBe('Cabaña');
     expect(screen.getByText(/16 vértices · 12 caras/)).toBeTruthy();
   });
+
+  it('no precarga datos de una escena navideña previa y permite cargar archivo externo y limpiar campos', () => {
+    const staleChristmasDesign = {
+      id: 'christmas_abc123',
+      name: 'Escena Navideña Procedural',
+      summary: 'Escena navideña con cabaña y muñeco de nieve.',
+      code: '{}',
+      parts: [],
+      mesh: createCubeMesh(1).toJSON(),
+    };
+
+    render(
+      <LearnedModelsModal
+        isOpen
+        initialTab="upload"
+        user={{ uid: 'u1', displayName: 'Bryan' } as never}
+        authReady
+        isSigningIn={false}
+        authError={null}
+        onSignIn={vi.fn()}
+        onSignOut={vi.fn()}
+        models={[]}
+        isLoadingModels={false}
+        dbError={null}
+        onRefreshModels={vi.fn()}
+        onUploadModel={vi.fn()}
+        onDeleteModel={vi.fn()}
+        currentDesign={staleChristmasDesign}
+        currentPromptHint="hazme una escena navideña"
+        onClose={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByDisplayValue(/Escena Navideña/i)).toBeNull();
+    expect(screen.getByText('Cargar archivo 3D')).toBeTruthy();
+  });
 });

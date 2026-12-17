@@ -807,7 +807,10 @@ export const ProjectGallery: React.FC<ProjectGalleryProps> = ({
       />
 
       {/* Top Studio Header */}
-      <header className="shrink-0 bg-[#181a1f] border-b border-[#272b34] px-3 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+      <header
+        style={{ paddingTop: 'calc(0.75rem + 2mm + env(safe-area-inset-top, 0px))' }}
+        className="shrink-0 bg-[#181a1f] border-b border-[#272b34] px-3 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3"
+      >
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"

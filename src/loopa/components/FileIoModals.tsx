@@ -29,7 +29,7 @@ export interface PendingStlImport {
 }
 
 export type ExportScope = 'selected' | 'multiple' | 'scene';
-export type ExportFormat = 'obj' | 'stl' | 'glb';
+export type ExportFormat = 'obj' | 'stl' | 'glb' | 'png';
 
 export interface ExportRequestConfig {
   format: ExportFormat;
@@ -344,10 +344,11 @@ export const ExportModelModal: React.FC<{
   );
 
   const canExport =
-    validScale &&
+    (format === 'png' || validScale) &&
     objReport.validMeshes.length > 0 &&
     (format === 'obj' ||
       format === 'glb' ||
+      format === 'png' ||
       (stlValidation !== null && stlValidation.blockingErrors.length === 0));
 
   const toggleMultiId = (id: string) => {
@@ -380,7 +381,7 @@ export const ExportModelModal: React.FC<{
           {/* Format Selector */}
           <div className="space-y-1.5">
             <div className="text-xs font-medium text-[#d1d5db]">Formato</div>
-            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-lg bg-[#111317] border border-[#262931]">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 rounded-lg bg-[#111317] border border-[#262931]">
               <button
                 type="button"
                 onClick={() => setFormat('obj')}
@@ -390,7 +391,7 @@ export const ExportModelModal: React.FC<{
                     : 'text-[#9ca3af] hover:text-white'
                 }`}
               >
-                OBJ (Wavefront)
+                OBJ
               </button>
               <button
                 type="button"
@@ -401,7 +402,7 @@ export const ExportModelModal: React.FC<{
                     : 'text-[#9ca3af] hover:text-white'
                 }`}
               >
-                STL (Malla triangular)
+                STL
               </button>
               <button
                 type="button"
@@ -412,7 +413,18 @@ export const ExportModelModal: React.FC<{
                     : 'text-[#9ca3af] hover:text-white'
                 }`}
               >
-                GLB (3D binario)
+                GLB
+              </button>
+              <button
+                type="button"
+                onClick={() => setFormat('png')}
+                className={`h-9 rounded-md text-xs font-semibold transition-colors ${
+                  format === 'png'
+                    ? 'bg-[#2a2f3a] text-[#5ecd6e]'
+                    : 'text-[#9ca3af] hover:text-white'
+                }`}
+              >
+                PNG (Solo 3D)
               </button>
             </div>
           </div>
@@ -497,95 +509,111 @@ export const ExportModelModal: React.FC<{
             </div>
           )}
 
-          {/* Export Options */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <div className="text-xs font-medium text-[#d1d5db]">
-                Coordenadas
-              </div>
-              <div className="grid grid-cols-2 gap-1 p-0.5 rounded-md bg-[#111317] border border-[#262931]">
-                <button
-                  type="button"
-                  onClick={() => setApplyTransform(true)}
-                  className={`h-8 rounded text-[11px] font-medium transition-colors ${
-                    applyTransform
-                      ? 'bg-[#2a2f3a] text-[#5ecd6e]'
-                      : 'text-[#9ca3af] hover:text-white'
-                  }`}
-                >
-                  Transformadas
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setApplyTransform(false)}
-                  className={`h-8 rounded text-[11px] font-medium transition-colors ${
-                    !applyTransform
-                      ? 'bg-[#2a2f3a] text-[#5ecd6e]'
-                      : 'text-[#9ca3af] hover:text-white'
-                  }`}
-                >
-                  Locales
-                </button>
+          {format === 'png' ? (
+            <div className="rounded-lg bg-[#121418] border border-[#262931] p-3 text-xs text-[#cbd5e1] flex items-start gap-2.5">
+              <ImageIcon className="w-4 h-4 text-[#5ecd6e] shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <div className="font-semibold text-[#f3f4f6]">
+                  Imagen PNG sin fondo ni recuadro
+                </div>
+                <p className="text-[11px] text-[#9ca3af] leading-relaxed">
+                  Renderiza únicamente los objetos 3D seleccionados con fondo 100% transparente, sin rejilla, ejes ni gizmos.
+                </p>
               </div>
             </div>
+          ) : (
+            <>
+              {/* Export Options */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <div className="text-xs font-medium text-[#d1d5db]">
+                    Coordenadas
+                  </div>
+                  <div className="grid grid-cols-2 gap-1 p-0.5 rounded-md bg-[#111317] border border-[#262931]">
+                    <button
+                      type="button"
+                      onClick={() => setApplyTransform(true)}
+                      className={`h-8 rounded text-[11px] font-medium transition-colors ${
+                        applyTransform
+                          ? 'bg-[#2a2f3a] text-[#5ecd6e]'
+                          : 'text-[#9ca3af] hover:text-white'
+                      }`}
+                    >
+                      Transformadas
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setApplyTransform(false)}
+                      className={`h-8 rounded text-[11px] font-medium transition-colors ${
+                        !applyTransform
+                          ? 'bg-[#2a2f3a] text-[#5ecd6e]'
+                          : 'text-[#9ca3af] hover:text-white'
+                      }`}
+                    >
+                      Locales
+                    </button>
+                  </div>
+                </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-[#d1d5db]">
-                Escala de exportación
-              </label>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="number"
-                  step="any"
-                  min="0.0001"
-                  value={scaleStr}
-                  onChange={(e) => setScaleStr(e.target.value)}
-                  className="w-full h-9 px-2.5 rounded-md bg-[#111317] border border-[#2b2e36] focus:border-[#5ecd6e] text-xs font-mono-tabular text-[#f3f4f6] outline-none"
-                />
-                {format === 'stl' && (
-                  <button
-                    type="button"
-                    onClick={() => setScaleStr(scaleStr === '1000' ? '1' : '1000')}
-                    className="h-9 px-2.5 rounded-md bg-[#20232b] hover:bg-[#2a2e38] border border-[#2f3440] text-[11px] font-medium text-[#cbd5e1] whitespace-nowrap shrink-0"
-                    title="Convertir metros a milímetros (×1000)"
-                  >
-                    m→mm
-                  </button>
-                )}
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-medium text-[#d1d5db]">
+                    Escala de exportación
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="number"
+                      step="any"
+                      min="0.0001"
+                      value={scaleStr}
+                      onChange={(e) => setScaleStr(e.target.value)}
+                      className="w-full h-9 px-2.5 rounded-md bg-[#111317] border border-[#2b2e36] focus:border-[#5ecd6e] text-xs font-mono-tabular text-[#f3f4f6] outline-none"
+                    />
+                    {format === 'stl' && (
+                      <button
+                        type="button"
+                        onClick={() => setScaleStr(scaleStr === '1000' ? '1' : '1000')}
+                        className="h-9 px-2.5 rounded-md bg-[#20232b] hover:bg-[#2a2e38] border border-[#2f3440] text-[11px] font-medium text-[#cbd5e1] whitespace-nowrap shrink-0"
+                        title="Convertir metros a milímetros (×1000)"
+                      >
+                        m→mm
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
 
-          {format === 'stl' && (
-            <div className="space-y-1.5">
-              <div className="text-xs font-medium text-[#d1d5db]">
-                Codificación STL
-              </div>
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#111317] border border-[#262931]">
-                <button
-                  type="button"
-                  onClick={() => setStlBinary(true)}
-                  className={`h-8 rounded text-xs font-medium transition-colors ${
-                    stlBinary
-                      ? 'bg-[#2a2f3a] text-[#5ecd6e]'
-                      : 'text-[#9ca3af] hover:text-white'
-                  }`}
-                >
-                  Binario (Compacto)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setStlBinary(false)}
-                  className={`h-8 rounded text-xs font-medium transition-colors ${
-                    !stlBinary
-                      ? 'bg-[#2a2f3a] text-[#5ecd6e]'
-                      : 'text-[#9ca3af] hover:text-white'
-                  }`}
-                >
-                  ASCII (Texto)
-                </button>
-              </div>
-            </div>
+              {format === 'stl' && (
+                <div className="space-y-1.5">
+                  <div className="text-xs font-medium text-[#d1d5db]">
+                    Codificación STL
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#111317] border border-[#262931]">
+                    <button
+                      type="button"
+                      onClick={() => setStlBinary(true)}
+                      className={`h-8 rounded text-xs font-medium transition-colors ${
+                        stlBinary
+                          ? 'bg-[#2a2f3a] text-[#5ecd6e]'
+                          : 'text-[#9ca3af] hover:text-white'
+                      }`}
+                    >
+                      Binario (Compacto)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStlBinary(false)}
+                      className={`h-8 rounded text-xs font-medium transition-colors ${
+                        !stlBinary
+                          ? 'bg-[#2a2f3a] text-[#5ecd6e]'
+                          : 'text-[#9ca3af] hover:text-white'
+                      }`}
+                    >
+                      ASCII (Texto)
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
 
           {/* Compatibility & Skipped Objects Notice */}

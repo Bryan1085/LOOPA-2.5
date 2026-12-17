@@ -20,13 +20,24 @@ import {
   type LocalGeometryDesign,
 } from '../core/code/localGeometryGenerator';
 import { serializeLoopaCodeModel } from '../core/code/codeTransfer';
-import { generateLoopaCodeOnline } from '../core/code/codeGenerationClient';
+import {
+  AI_PROVIDERS_CATALOG,
+  type AiProviderId,
+  type CodeApiProviderStatus,
+} from '../core/code/aiProvidersCatalog';
+import {
+  fetchCodeGenerationStatus,
+  generateLoopaCodeOnline,
+} from '../core/code/codeGenerationClient';
 import { evaluateLoopaCode } from '../core/code/codeSandbox';
 import { LOOPA_CODE_TEMPLATES } from '../core/code/codeTemplates';
 import {
   deleteLearnedModel,
   fetchLearnedModels,
+  fetchPublicLearnedModels,
+  findStrongLearnedMatch,
   incrementLearnedModelUsage,
+  reconstructDesignFromLearnedModelAsync,
   selectRelevantLearnedExamples,
   uploadLearnedModel,
   type LearnedModelRecord,
@@ -47,6 +58,7 @@ interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
   error?: boolean;
+  modelLabel?: string;
 }
 
 interface ReferenceImage {
@@ -59,6 +71,8 @@ interface ReferenceImage {
 interface CodeApiStatus {
   available: boolean;
   supportsImages: boolean;
+  activeDefault?: { provider: AiProviderId; model: string } | null;
+  providers?: CodeApiProviderStatus[];
 }
 
 function readFileAsDataUrl(file: File): Promise<string> {
@@ -88,7 +102,10 @@ export default function LoopaCodeWebPage() {
   const [codeApiStatus, setCodeApiStatus] = useState<CodeApiStatus>({
     available: false,
     supportsImages: false,
+    activeDefault: null,
+    providers: [],
   });
+  const [selectedAiChoice, setSelectedAiChoice] = useState<string>('auto');
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { authReady, user, isSigningIn, authError, signIn, signOut } =
@@ -112,36 +129,34 @@ export default function LoopaCodeWebPage() {
   useEffect(() => {
     let active = true;
     if (typeof fetch !== 'function') {
-      setCodeApiStatus({ available: false, supportsImages: false });
+      setCodeApiStatus({
+        available: false,
+        supportsImages: false,
+        activeDefault: null,
+        providers: [],
+      });
       return () => {
         active = false;
       };
     }
-    void fetch('/api/code/status')
-      .then(async (response) => {
-        if (!response.ok) return null;
-        const status: unknown = await response.json();
-        if (
-          status &&
-          typeof status === 'object' &&
-          'available' in status &&
-          'supportsImages' in status &&
-          typeof status.available === 'boolean' &&
-          typeof status.supportsImages === 'boolean'
-        ) {
-          return {
-            available: status.available,
-            supportsImages: status.supportsImages,
-          };
-        }
-        return null;
-      })
+    void fetchCodeGenerationStatus()
       .then((status) => {
-        if (active && status) setCodeApiStatus(status);
+        if (!active) return;
+        setCodeApiStatus({
+          available: status.available,
+          supportsImages: status.supportsImages,
+          activeDefault: status.activeDefault ?? null,
+          providers: status.providers ?? [],
+        });
       })
       .catch(() => {
         if (active) {
-          setCodeApiStatus({ available: false, supportsImages: false });
+          setCodeApiStatus({
+            available: false,
+            supportsImages: false,
+            activeDefault: null,
+            providers: [],
+          });
         }
       });
     return () => {
@@ -150,14 +165,13 @@ export default function LoopaCodeWebPage() {
   }, []);
 
   const refreshCloudModels = async () => {
-    if (!authReady || !user) {
-      setCloudModels([]);
-      return;
-    }
     setIsLoadingCloudModels(true);
     setCloudDbError(null);
     try {
-      const records = await fetchLearnedModels(user.uid);
+      const records =
+        authReady && user
+          ? await fetchLearnedModels(user.uid)
+          : await fetchPublicLearnedModels(50);
       setCloudModels(records);
     } catch (loadErr) {
       setCloudDbError(
@@ -174,6 +188,27 @@ export default function LoopaCodeWebPage() {
     void refreshCloudModels();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady, user?.uid]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || cloudModels.length === 0 || design) return;
+    const targetId = new URLSearchParams(window.location.search).get('learnedModel');
+    if (!targetId) return;
+    const target = cloudModels.find((m) => m.id === targetId);
+    if (!target) return;
+    void reconstructDesignFromLearnedModelAsync(target).then((next) => {
+      if (!next) return;
+      setDesign(next);
+      setMessages((current) => [
+        ...current,
+        {
+          id: messageId(),
+          role: 'assistant',
+          text: `Cargué "${next.name}" desde la biblioteca pública (referencia: "${target.prompt}"). Puedes pedirme ajustes o descargarlo para LOOPA.`,
+        },
+      ]);
+      setNotice(`Modelo "${next.name}" cargado desde /library.`);
+    });
+  }, [cloudModels, design]);
 
   const handleImageChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.currentTarget.files ?? []);
@@ -227,6 +262,40 @@ export default function LoopaCodeWebPage() {
     );
   };
 
+  const providersCatalog: CodeApiProviderStatus[] =
+    codeApiStatus.providers && codeApiStatus.providers.length > 0
+      ? codeApiStatus.providers
+      : AI_PROVIDERS_CATALOG.map((p) => ({ ...p, configured: false }));
+
+  const parsedAiChoice =
+    selectedAiChoice !== 'auto' && selectedAiChoice.includes('::')
+      ? (() => {
+          const [prov, ...rest] = selectedAiChoice.split('::');
+          return {
+            provider: prov as AiProviderId,
+            model: rest.join('::'),
+          };
+        })()
+      : null;
+
+  const selectedProviderMeta = parsedAiChoice
+    ? providersCatalog.find((p) => p.id === parsedAiChoice.provider) ?? null
+    : codeApiStatus.activeDefault
+      ? providersCatalog.find((p) => p.id === codeApiStatus.activeDefault?.provider) ?? null
+      : null;
+
+  const selectedModelMeta =
+    selectedProviderMeta && (parsedAiChoice || codeApiStatus.activeDefault)
+      ? selectedProviderMeta.models.find(
+          (m) =>
+            m.id ===
+            (parsedAiChoice?.model ?? codeApiStatus.activeDefault?.model),
+        ) ?? null
+      : null;
+
+  const activeSupportsImages =
+    selectedModelMeta?.supportsImages ?? codeApiStatus.supportsImages;
+
   const handleSend = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const request = prompt.trim();
@@ -243,15 +312,39 @@ export default function LoopaCodeWebPage() {
 
     try {
       if (
+        parsedAiChoice &&
+        selectedProviderMeta &&
+        codeApiStatus.providers &&
+        codeApiStatus.providers.length > 0 &&
+        !selectedProviderMeta.configured
+      ) {
+        throw new Error(
+          `${selectedProviderMeta.label} no está conectado aún. Agrega ${selectedProviderMeta.envVarName} en Settings > Secrets (o en .env en el servidor).`,
+        );
+      }
+      if (
         referenceImages.length > 0 &&
         codeApiStatus.available &&
-        !codeApiStatus.supportsImages
+        !activeSupportsImages
       ) {
-        throw new Error('El proveedor conectado no admite imágenes de referencia.');
+        throw new Error('El modelo de IA seleccionado no admite imágenes de referencia.');
       }
+      let activeCloudModels = cloudModels;
+      if (activeCloudModels.length === 0) {
+        try {
+          activeCloudModels =
+            authReady && user
+              ? await fetchLearnedModels(user.uid)
+              : await fetchPublicLearnedModels(50);
+          if (activeCloudModels.length > 0) setCloudModels(activeCloudModels);
+        } catch {
+          // Keep going gracefully without blocking generation
+        }
+      }
+
       const relevantExamples =
-        cloudModels.length > 0
-          ? selectRelevantLearnedExamples(cloudModels, request, 6)
+        activeCloudModels.length > 0
+          ? selectRelevantLearnedExamples(activeCloudModels, request, 6)
           : [];
       const isChristmasPrompt =
         /\b(navidad|navidena|navideno|christmas|xmas)\b/i.test(
@@ -263,11 +356,17 @@ export default function LoopaCodeWebPage() {
       if (codeApiStatus.available) {
         nextDesign = await generateLoopaCodeOnline({
           prompt: request,
+          ...(parsedAiChoice
+            ? {
+                provider: parsedAiChoice.provider,
+                model: parsedAiChoice.model,
+              }
+            : {}),
           ...(design ? { currentModel: design } : {}),
           ...(relevantExamples.length > 0
             ? { learnedExamples: relevantExamples }
             : {}),
-          ...(referenceImages.length > 0 && codeApiStatus.supportsImages
+          ...(referenceImages.length > 0 && activeSupportsImages
             ? {
                 referenceImages: await Promise.all(
                   referenceImages.map(async (image) => ({
@@ -300,10 +399,14 @@ export default function LoopaCodeWebPage() {
         } else {
           nextDesign = generateLocalGeometry(request);
         }
+      } else if (!design) {
+        const strongMatch = findStrongLearnedMatch(activeCloudModels, request);
+        const learnedDesign = strongMatch
+          ? await reconstructDesignFromLearnedModelAsync(strongMatch)
+          : null;
+        nextDesign = learnedDesign ?? generateLocalGeometry(request);
       } else {
-        nextDesign = design
-          ? applyLocalGeometryEdit(design, request)
-          : generateLocalGeometry(request);
+        nextDesign = applyLocalGeometryEdit(design, request);
       }
       if (codeApiStatus.available && relevantExamples.length > 0) {
         const usedIds = relevantExamples
@@ -323,12 +426,16 @@ export default function LoopaCodeWebPage() {
             .catch(() => {});
         }
       }
+      const usedModelBadge = codeApiStatus.available
+        ? selectedModelMeta?.label ?? selectedProviderMeta?.shortLabel ?? 'IA'
+        : 'Local';
       setDesign(nextDesign);
       setMessages((current) => [
         ...current,
         {
           id: messageId(),
           role: 'assistant',
+          modelLabel: usedModelBadge,
           text: nextDesign
             ? nextDesign.summary
             : 'Diseño retirado de esta conversación.',
@@ -337,8 +444,8 @@ export default function LoopaCodeWebPage() {
       setNotice(
         nextDesign
           ? relevantExamples.length > 0
-            ? `Vista previa lista usando ${relevantExamples.length} modelo(s) aprendido(s) de la BD.`
-            : 'Vista previa lista. Puedes seguir editándola o exportar el paquete para LOOPA.'
+            ? `Vista previa lista (${usedModelBadge}) usando ${relevantExamples.length} modelo(s) aprendido(s) de la BD.`
+            : `Vista previa lista (${usedModelBadge}). Puedes seguir editándola o exportar el paquete para LOOPA.`
           : 'El diseño se quitó de esta conversación.',
       );
     } catch (generationError) {
@@ -388,50 +495,12 @@ export default function LoopaCodeWebPage() {
     setError(null);
   };
 
-  const handleLoadChristmasScene = async () => {
-    if (isSending) return;
-    const christmasTpl = LOOPA_CODE_TEMPLATES.find(
-      (t) => t.id === 'js-christmas-scene',
-    );
-    if (!christmasTpl) return;
-    setIsSending(true);
-    setError(null);
-    try {
-      const evalRes = await evaluateLoopaCode('javascript', christmasTpl.code);
-      if (!evalRes.ok || evalRes.parts.length === 0) {
-        throw new Error(
-          evalRes.errors.join(' ') || 'No se pudo generar la escena navideña.',
-        );
-      }
-      const nextDesign = createProceduralGeometryDesign({
-        id: `christmas_${Date.now().toString(36)}`,
-        name: evalRes.title,
-        summary:
-          'Escena navideña procedural generada con lathe, sweep, loft, mirror y displace (árbol, guirnalda, esferas, muñeco de nieve, regalos, bastones y cabaña).',
-        language: 'javascript',
-        proceduralCode: christmasTpl.code,
-        previewParts: evalRes.parts,
-      });
-      setDesign(nextDesign);
-      setViewerDisplayMode('material');
-      setMessages((current) => [
-        ...current,
-        { id: messageId(), role: 'user', text: 'Hazme una escena navideña procedural' },
-        { id: messageId(), role: 'assistant', text: nextDesign.summary },
-      ]);
-      setNotice('Escena navideña procedural cargada en Material Preview.');
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'No se pudo cargar la escena navideña.',
-      );
-    } finally {
-      setIsSending(false);
-    }
-  };
-
   return (
     <div className="loopa-code-web-page flex min-h-screen flex-col bg-[#0b0d12] text-slate-100">
-      <header className="flex min-h-16 items-center justify-between border-b border-[#252a35] bg-[#11141a] px-4 py-3 sm:px-8">
+      <header
+        style={{ paddingTop: 'calc(0.75rem + 2mm + env(safe-area-inset-top, 0px))' }}
+        className="flex min-h-16 items-center justify-between border-b border-[#252a35] bg-[#11141a] px-4 py-3 sm:px-8"
+      >
         <a href="/code" className="flex items-center gap-3" aria-label="LOOPA CODE Web">
           <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-cyan-400/25 bg-cyan-400/10 text-cyan-300">
             <Code2 className="h-5 w-5" />
@@ -442,24 +511,31 @@ export default function LoopaCodeWebPage() {
           </span>
         </a>
         <div className="flex items-center gap-2">
+          <a
+            href="/library"
+            className="flex items-center gap-1.5 rounded-lg border border-cyan-400/30 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/10 whitespace-nowrap"
+          >
+            BD Pública Web
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </a>
           <button
             type="button"
             onClick={() => {
               setDbModalTab('library');
               setDbModalOpen(true);
             }}
-            className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold ${
+            className={`flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold whitespace-nowrap ${
               user
                 ? 'border-emerald-400/35 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20'
                 : 'border-cyan-400/30 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20'
             }`}
           >
             <Database className="h-3.5 w-3.5" />
-            <span>{user ? `Base de Datos (${cloudModels.length})` : 'Conectar BD'}</span>
+            <span>{`Base de Datos (${cloudModels.length})`}</span>
           </button>
           <a
             href="/"
-            className="flex items-center gap-2 rounded-lg border border-[#303642] px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-[#202630]"
+            className="flex items-center gap-2 rounded-lg border border-[#303642] px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-[#202630] whitespace-nowrap"
           >
             Abrir LOOPA Suite
             <ArrowUpRight className="h-3.5 w-3.5" />
@@ -469,16 +545,12 @@ export default function LoopaCodeWebPage() {
 
       <main className="mx-auto flex w-full max-w-[1500px] flex-1 flex-col px-3 py-4 sm:px-6 sm:py-6">
         <section className="mb-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300/20 bg-amber-300/5 px-2.5 py-1 text-[10px] font-semibold text-amber-200">
-              <Sparkles className="h-3 w-3" />
-              Generador local activo
-            </span>
-            <span className="rounded-full border border-[#303642] px-2.5 py-1 text-[10px] text-slate-400">
-              {codeApiStatus.available ? 'IA online conectada' : 'IA online no configurada'}
-            </span>
-          </div>
-          <h1 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">
+          <p className="text-[11px] font-medium text-slate-400">
+            Generador local activo ·{' '}
+            {codeApiStatus.available ? 'IA online conectada' : 'IA online no configurada'} ·{' '}
+            <span className="tabular-nums">{cloudModels.length}</span> modelos aprendidos
+          </p>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-3xl">
             Convierte ideas en modelos para LOOPA
           </h1>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-400">
@@ -489,12 +561,57 @@ export default function LoopaCodeWebPage() {
 
         <div className="grid min-h-[620px] flex-1 gap-4 lg:grid-cols-[minmax(320px,0.82fr)_minmax(420px,1.18fr)]">
           <section className="flex min-h-[500px] flex-col overflow-hidden rounded-2xl border border-[#252a35] bg-[#11141a]">
-            <div className="border-b border-[#252a35] px-4 py-3">
-              <h2 className="text-sm font-bold">Chat de diseño</h2>
-              <p className="mt-1 text-[11px] text-slate-500">
-                Puedes continuar con cambios como “quita las ruedas” o “hazlo más grande”.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#252a35] px-4 py-3">
+              <div>
+                <h2 className="text-sm font-bold">Chat de diseño</h2>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Elige Tripo AI (3D directo), Gemini, ChatGPT, Claude, DeepSeek, Groq o Grok.
+                </p>
+              </div>
+              <select
+                aria-label="Modelo de IA"
+                value={selectedAiChoice}
+                onChange={(event) => setSelectedAiChoice(event.target.value)}
+                className="h-9 max-w-[230px] rounded-lg border border-[#303642] bg-[#0b0e14] px-2.5 text-[11px] font-medium text-slate-200 outline-none focus:border-cyan-400/60"
+                title="Elegir modelo de IA para modelado 3D"
+              >
+                <option value="auto">
+                  {codeApiStatus.activeDefault
+                    ? `Automático · ${codeApiStatus.activeDefault.model}`
+                    : 'Automático · IA del servidor'}
+                </option>
+                {providersCatalog.map((provider) => (
+                  <optgroup
+                    key={provider.id}
+                    label={`${provider.label} ${
+                      provider.configured
+                        ? '(conectado)'
+                        : `(falta ${provider.envVarName})`
+                    }`}
+                  >
+                    {provider.models.map((modelOption) => (
+                      <option
+                        key={`${provider.id}::${modelOption.id}`}
+                        value={`${provider.id}::${modelOption.id}`}
+                      >
+                        {modelOption.label}
+                        {provider.configured ? '' : ' · sin clave'}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
             </div>
+            {parsedAiChoice &&
+              selectedProviderMeta &&
+              codeApiStatus.providers &&
+              codeApiStatus.providers.length > 0 &&
+              !selectedProviderMeta.configured && (
+                <div className="border-b border-amber-400/20 bg-amber-500/10 px-4 py-2 text-[11px] text-amber-200">
+                  {selectedProviderMeta.label} requiere configurar{' '}
+                  <strong>{selectedProviderMeta.envVarName}</strong> en Settings &gt; Secrets (o en .env) para usarse en el servidor.
+                </div>
+              )}
 
             <div
               className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
@@ -507,16 +624,8 @@ export default function LoopaCodeWebPage() {
                   </div>
                   <h3 className="mt-4 text-sm font-bold">¿Qué quieres modelar?</h3>
                   <p className="mt-2 max-w-xs text-xs leading-relaxed text-slate-500">
-                    Describe cualquier modelo o escena procedural, o carga la escena navideña de ejemplo.
+                    Describe cualquier modelo o pieza 3D. La IA aprende de los diseños y archivos subidos a la base de datos pública.
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => void handleLoadChristmasScene()}
-                    disabled={isSending}
-                    className="mt-4 rounded-lg border border-emerald-400/35 bg-emerald-500/10 px-3 py-2 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/20"
-                  >
-                    Cargar Escena Navideña procedural
-                  </button>
                 </div>
               ) : (
                 messages.map((message) => (
@@ -533,6 +642,12 @@ export default function LoopaCodeWebPage() {
                             : 'border border-[#252a35] bg-[#171b23] text-slate-300'
                       }`}
                     >
+                      {message.role === 'assistant' && message.modelLabel && (
+                        <span className="mb-1 flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-wide text-cyan-300">
+                          <Sparkles className="h-3 w-3" />
+                          {message.modelLabel}
+                        </span>
+                      )}
                       {message.text}
                     </div>
                   </div>
@@ -561,7 +676,7 @@ export default function LoopaCodeWebPage() {
                           {image.name}
                         </p>
                         <p className="text-[9px] text-amber-200">
-                          {codeApiStatus.available && codeApiStatus.supportsImages
+                          {codeApiStatus.available && activeSupportsImages
                             ? 'Se enviará al proveedor.'
                             : 'Solo local; no se envía.'}
                         </p>
@@ -596,9 +711,9 @@ export default function LoopaCodeWebPage() {
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-[#202630] hover:text-cyan-200"
                   aria-label="Adjuntar imágenes de referencia"
                   title={
-                    codeApiStatus.supportsImages
+                    activeSupportsImages
                       ? 'Adjuntar imágenes de referencia'
-                      : 'Adjuntar imágenes (la IA visual aún no está conectada)'
+                      : 'Adjuntar imágenes (el modelo seleccionado solo usa texto)'
                   }
                 >
                   <ImagePlus className="h-4 w-4" />

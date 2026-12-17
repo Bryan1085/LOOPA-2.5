@@ -12,6 +12,16 @@ vi.mock('./CustomNodePreview3D', () => ({
   CustomNodePreview3D: () => <div data-testid="custom-node-preview-3d" />,
 }));
 
+vi.mock('../core/firebase/learnedModelsService', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('../core/firebase/learnedModelsService')>();
+  return {
+    ...actual,
+    fetchLearnedModels: vi.fn(async () => []),
+    fetchPublicLearnedModels: vi.fn(async () => []),
+  };
+});
+
 describe('LOOPA CODE workspace', () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -151,6 +161,84 @@ describe('LOOPA CODE workspace', () => {
       }),
     );
     expect(await screen.findByText('LOOPA IA')).toBeTruthy();
+  });
+
+  it('sends the selected external AI provider and model (ChatGPT GPT-4o) when chosen in the selector', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          available: true,
+          provider: 'gemini',
+          supportsImages: true,
+          activeDefault: { provider: 'gemini', model: 'gemini-2.5-flash' },
+          providers: [
+            {
+              id: 'gemini',
+              label: 'Google Gemini',
+              shortLabel: 'Gemini',
+              envVarName: 'GEMINI_API_KEY',
+              defaultModel: 'gemini-2.5-flash',
+              configured: true,
+              models: [
+                { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', supportsImages: true },
+              ],
+            },
+            {
+              id: 'openai',
+              label: 'OpenAI (ChatGPT)',
+              shortLabel: 'ChatGPT',
+              envVarName: 'OPENAI_API_KEY',
+              defaultModel: 'gpt-4o',
+              configured: true,
+              models: [
+                { id: 'gpt-4o', label: 'ChatGPT GPT-4o', supportsImages: true },
+              ],
+            },
+          ],
+        }),
+      })),
+    );
+    const onlineDesign = generateLocalGeometry('Crea una mesa');
+    const onlineSpy = vi
+      .spyOn(codeGenerationClient, 'generateLoopaCodeOnline')
+      .mockResolvedValue(onlineDesign);
+
+    render(
+      <LoopaCodeWorkspace
+        projectId="project-chatgpt-select"
+        projectName="Proyecto"
+        onClose={vi.fn()}
+        onAddGeneratedGeometry={vi.fn(() => 'object-chatgpt')}
+        onUpdateGeneratedGeometry={vi.fn(() => true)}
+        onDeleteGeneratedGeometry={vi.fn(() => true)}
+      />,
+    );
+
+    const modelSelect = await screen.findByLabelText('Modelo de IA');
+    await waitFor(() => {
+      expect(
+        Array.from((modelSelect as HTMLSelectElement).options).some(
+          (opt) => opt.value === 'openai::gpt-4o',
+        ),
+      ).toBe(true);
+    });
+    fireEvent.change(modelSelect, { target: { value: 'openai::gpt-4o' } });
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Descripción del diseño' }),
+      { target: { value: 'Crea un jarrón elegante' } },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+
+    await waitFor(() =>
+      expect(onlineSpy).toHaveBeenCalledWith({
+        prompt: 'Crea un jarrón elegante',
+        provider: 'openai',
+        model: 'gpt-4o',
+      }),
+    );
+    expect(await screen.findByText('LOOPA · ChatGPT GPT-4o')).toBeTruthy();
   });
 
   it('opens the local 3D viewer without calling Gemini and remembers accepted designs', async () => {

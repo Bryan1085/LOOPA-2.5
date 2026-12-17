@@ -71,7 +71,6 @@ import {
   createProjectFolderAsync,
   DEFAULT_MODELER_SETTINGS,
   deleteProjectFolderAsync,
-  deleteProjectLocally,
   deleteProjectsAsync,
   duplicateSavedProjectAsync,
   generateId,
@@ -516,6 +515,7 @@ export function useModelerStore() {
   const isModelerActiveRef = useRef(false);
   const isSavingRef = useRef(false);
   const lastAutosaveRevisionRef = useRef(-1);
+  const deletedProjectIdsRef = useRef<Set<string>>(new Set());
 
   const [timelapseMeta, setTimelapseMeta] =
     useState<TimelapseProjectMeta | null>(null);
@@ -1221,6 +1221,9 @@ export function useModelerStore() {
         captureViewport?: boolean;
       },
     ): Promise<boolean> => {
+      if (deletedProjectIdsRef.current.has(targetProject.id)) {
+        return false;
+      }
       if (isSavingRef.current) return false;
       isSavingRef.current = true;
       setSaveStatus('saving');
@@ -1247,6 +1250,12 @@ export function useModelerStore() {
           setSaveStatus('error');
           setLastSaveError(msg);
           showToast(msg);
+          return false;
+        }
+
+        if (deletedProjectIdsRef.current.has(res.project.id)) {
+          await deleteProjectsAsync([res.project.id]);
+          await refreshGalleryData();
           return false;
         }
 
@@ -1300,9 +1309,11 @@ export function useModelerStore() {
   // Write lightweight recovery snapshot quickly after meaningful edits
   useEffect(() => {
     if (!hasUnsavedChanges || !isModelerActiveRef.current) return;
+    if (deletedProjectIdsRef.current.has(project.id)) return;
     const snapProj = project;
     const timer = window.setTimeout(() => {
       if (!isModelerActiveRef.current) return;
+      if (deletedProjectIdsRef.current.has(snapProj.id)) return;
       const thumb = thumbnailProviderRef.current?.() ?? undefined;
       void saveRecoveryDraftAsync(snapProj, thumb);
     }, 1800);
@@ -1486,6 +1497,7 @@ export function useModelerStore() {
         showToast(res.error ?? 'Error al guardar el nuevo proyecto');
         return null;
       }
+      deletedProjectIdsRef.current.delete(saved.id);
       hydrateProjectIntoEditor(saved);
       lastRecordedCameraRef.current = cloneCameraState(DEFAULT_TIMELAPSE_CAMERA);
       await ensureBaselineForProject(saved);
@@ -1676,32 +1688,70 @@ export function useModelerStore() {
     [refreshGalleryData, showToast],
   );
 
-  const removeSavedProject = useCallback(
-    async (projectId: string) => {
-      deleteProjectLocally(projectId);
-      await deleteProjectsAsync([projectId]);
-      await refreshGalleryData();
-    },
-    [refreshGalleryData],
-  );
-
   const deleteProjectsByIds = useCallback(
     async (projectIds: string[]): Promise<boolean> => {
       if (projectIds.length === 0) return true;
-      const res = await deleteProjectsAsync(projectIds);
+      const idSet = new Set(projectIds.filter(Boolean));
+      if (idSet.size === 0) return true;
+
+      for (const id of idSet) {
+        deletedProjectIdsRef.current.add(id);
+      }
+      if (timelapseDebounceTimerRef.current !== null && idSet.has(projectRef.current.id)) {
+        window.clearTimeout(timelapseDebounceTimerRef.current);
+        timelapseDebounceTimerRef.current = null;
+      }
+
+      // Optimistically clear from gallery and recovery state right away
+      setSavedProjects((prev) => prev.filter((p) => !idSet.has(p.id)));
+      setStartupRecoveryList((prev) => prev.filter((r) => !idSet.has(r.projectId)));
+      setPendingRecovery((curr) => (curr && idSet.has(curr.projectId) ? null : curr));
+
+      const res = await deleteProjectsAsync(Array.from(idSet));
       if (!res.ok) {
+        for (const id of idSet) {
+          deletedProjectIdsRef.current.delete(id);
+        }
+        await refreshGalleryData();
         showToast(res.error ?? 'No se pudieron eliminar los proyectos');
         return false;
       }
+
+      // If the currently open project in memory was deleted, switch to another saved project or clean blank memory project
+      if (idSet.has(projectRef.current.id)) {
+        const remainingList = await listSavedProjectsAsync();
+        let replacement: ProjectData | null = null;
+        for (const summary of remainingList) {
+          if (idSet.has(summary.id)) continue;
+          const loaded = await loadProjectFromAnyStorage(summary.id);
+          if (loaded) {
+            replacement = loaded;
+            break;
+          }
+        }
+        if (!replacement) {
+          replacement = createNewProject('Cubo Inicial', 'cube');
+        }
+        hydrateProjectIntoEditor(replacement);
+        setTimelapseMeta(null);
+      }
+
       await refreshGalleryData();
       showToast(
-        projectIds.length === 1
+        idSet.size === 1
           ? 'Proyecto eliminado'
-          : `${projectIds.length} proyectos eliminados`,
+          : `${idSet.size} proyectos eliminados`,
       );
       return true;
     },
-    [refreshGalleryData, showToast],
+    [hydrateProjectIntoEditor, refreshGalleryData, showToast],
+  );
+
+  const removeSavedProject = useCallback(
+    async (projectId: string) => {
+      await deleteProjectsByIds([projectId]);
+    },
+    [deleteProjectsByIds],
   );
 
   const moveProjectsToFolder = useCallback(

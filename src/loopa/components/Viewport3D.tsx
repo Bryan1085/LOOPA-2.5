@@ -80,6 +80,7 @@ export interface Viewport3DHandle {
   getHoveredComponentId: () => string | null;
   confirmMoveSlide: () => boolean;
   captureThumbnail: () => string | null;
+  captureTransparentPng: (targetObjectIds?: Set<string> | null) => string | null;
   resetCamera: () => void;
   getCameraState: () => TimelapseCameraState | null;
   syncLiveMeshPreview: (objectId: string, nextMesh: EditableMesh) => void;
@@ -737,6 +738,9 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
         },
         captureThumbnail() {
           return engineRef.current?.captureThumbnailDataUrl(480, 320) ?? null;
+        },
+        captureTransparentPng(targetObjectIds?: Set<string> | null) {
+          return engineRef.current?.captureTransparentPngDataUrl(targetObjectIds) ?? null;
         },
         resetCamera() {
           engineRef.current?.resetCameraToDefault();

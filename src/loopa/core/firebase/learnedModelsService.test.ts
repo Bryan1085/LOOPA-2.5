@@ -149,4 +149,67 @@ describe('learnedModelsService', () => {
     expect(asyncDesign!.previewParts?.[0].color).toBe('#facc15');
     expect(asyncDesign!.mesh.vertices.length).toBeGreaterThan(40);
   });
+
+  it('extracts lathe geometryProfile from an uploaded glass vase mesh and matches it strongly', async () => {
+    const {
+      extractGeometryProfileFromMesh,
+      buildProceduralScriptFromProfile,
+    } = await import('./meshLearningProfile');
+    const { findStrongLearnedMatch } = await import('./learnedModelsService');
+    const { evaluateLoopaCode } = await import('../code/codeSandbox');
+
+    const vaseEval = await evaluateLoopaCode(
+      'javascript',
+      `function build(loopa) {
+        const v = loopa.mesh.lathe([[0.01,0],[0.38,0.08],[0.55,0.65],[0.2,1.25],[0.32,1.75],[0.01,1.75]], 20);
+        return { title: 'Jarrón de Vidrio', objects: [{ name: 'Jarron', mesh: v }] };
+      }`,
+    );
+    expect(vaseEval.ok).toBe(true);
+    const vaseMesh = vaseEval.parts[0].mesh;
+    const { meshData, stats } = serializeMeshForFirestore(vaseMesh);
+    expect(meshData).toBeDefined();
+
+    const profile = extractGeometryProfileFromMesh(vaseMesh);
+    expect(profile).toBeDefined();
+    expect(profile!.isLatheLike).toBe(true);
+    expect(profile!.suggestedLatheProfile!.length).toBeGreaterThanOrEqual(6);
+
+    const synthesizedJs = buildProceduralScriptFromProfile('Jarrón de Vidrio', profile!);
+    expect(synthesizedJs).toContain('loopa.mesh.lathe');
+    expect(synthesizedJs).toContain('#bae6fd');
+
+    const storedRecord: LearnedModelRecord = {
+      id: 'lm_vase',
+      ownerUid: 'u1',
+      authorName: 'Bryan',
+      name: 'Jarrón de Vidrio',
+      prompt: 'Crea un jarrón de vidrio elegante',
+      summary: 'Jarrón con cuello estrecho y base ancha.',
+      category: 'prop',
+      tags: ['jarron', 'vidrio'],
+      sourceType: 'imported',
+      visibility: 'public',
+      parts: [],
+      meshData,
+      stats,
+      learnedUsageCount: 0,
+      createdAtMs: 500,
+      updatedAtMs: 500,
+    };
+
+    const selected = selectRelevantLearnedExamples(
+      [storedRecord],
+      'hazme un jarron de vidrio',
+      2,
+    );
+    expect(selected[0].id).toBe('lm_vase');
+    expect(selected[0].geometryProfile?.isLatheLike).toBe(true);
+    expect(
+      selected[0].geometryProfile?.suggestedLatheProfile?.length,
+    ).toBeGreaterThanOrEqual(6);
+
+    const match = findStrongLearnedMatch([storedRecord], 'hazme un jarron de vidrio');
+    expect(match?.id).toBe('lm_vase');
+  });
 });

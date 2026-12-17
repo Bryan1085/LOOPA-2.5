@@ -197,12 +197,11 @@ service cloud.firestore {
     }
 
     match /learnedModels/{modelId} {
-      allow get: if isSignedIn()
-        && isValidId(modelId)
-        && (existing().ownerUid == request.auth.uid || existing().visibility == 'public');
+      allow get: if isValidId(modelId)
+        && (existing().visibility == 'public' || (isSignedIn() && existing().ownerUid == request.auth.uid));
 
-      allow list: if isSignedIn()
-        && (existing().ownerUid == request.auth.uid || existing().visibility == 'public');
+      allow list: if existing().visibility == 'public'
+        || (isSignedIn() && existing().ownerUid == request.auth.uid);
 
       allow create: if isVerifiedUser()
         && isValidId(modelId)
