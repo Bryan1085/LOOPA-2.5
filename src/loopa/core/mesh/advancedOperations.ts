@@ -2642,7 +2642,7 @@ export function applyDeleteAction(
       };
     }
     case 'delete_only_faces': {
-      mesh.deleteFaces(selectedIds);
+      mesh.deleteFacesWithUnusedGeometry(selectedIds);
       return { mesh, nextSelectedIds: nextSelected };
     }
     case 'delete_faces_and_edges': {

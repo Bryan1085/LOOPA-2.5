@@ -27,6 +27,37 @@ function createSeparatedTriangles() {
 }
 
 describe('mesh component selection and duplication', () => {
+  it('deletes orphaned edges and vertices when selected faces are removed', () => {
+    const { mesh, firstFace, secondFace } = createSeparatedTriangles();
+
+    mesh.deleteFacesWithUnusedGeometry(new Set([firstFace.id]));
+
+    expect(mesh.faces.map((face) => face.id)).toEqual([secondFace.id]);
+    expect(mesh.vertices).toHaveLength(3);
+    expect(mesh.edges).toHaveLength(3);
+  });
+
+  it('preserves vertices and edges that remain referenced by other faces', () => {
+    const mesh = new EditableMesh();
+    const a = mesh.addVertex(0, 0, 0);
+    const b = mesh.addVertex(1, 0, 0);
+    const c = mesh.addVertex(1, 1, 0);
+    const d = mesh.addVertex(0, 1, 0);
+    const first = mesh.addFace([a.id, b.id, c.id]);
+    const second = mesh.addFace([a.id, c.id, d.id]);
+    if (!first || !second) throw new Error('Failed to create test faces');
+
+    mesh.deleteFacesWithUnusedGeometry(new Set([first.id]));
+
+    expect(mesh.faces.map((face) => face.id)).toEqual([second.id]);
+    expect(mesh.vertices.map((vertex) => vertex.id).sort()).toEqual(
+      [a.id, c.id, d.id].sort(),
+    );
+    expect(mesh.edges.every((edge) =>
+      mesh.getFacesForEdge(edge.id).length > 0,
+    )).toBe(true);
+  });
+
   it('appends primitive geometry using new component identifiers', () => {
     const { mesh: source, firstFace } = createSeparatedTriangles();
     const target = new EditableMesh();
