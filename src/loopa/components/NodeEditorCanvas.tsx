@@ -392,7 +392,7 @@ export const NodeEditorCanvas = forwardRef<
     );
     const [zoom, setZoom] = useState(0.95);
     const [pan, setPan] = useState({ x: 32, y: 58 });
-    const [toolbarCollapsed, setToolbarCollapsed] = useState(false);
+    const [toolbarCollapsed, setToolbarCollapsed] = useState(true);
     const [simHudExpanded, setSimHudExpanded] = useState(true);
     const [autoPanSpeed, setAutoPanSpeed] = useState(1);
     const autoPanSpeedRef = useRef(autoPanSpeed);
@@ -5294,10 +5294,21 @@ export const NodeEditorCanvas = forwardRef<
         data-testid="procedural-node-canvas-shell"
         className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-[#121418]"
       >
+        <button
+          type="button"
+          data-testid="node-floating-add-btn"
+          aria-label="Agregar nodo"
+          title="Añadir nodo al lado del visor de nodos"
+          onPointerDown={(event) => event.stopPropagation()}
+          onClick={openAddNodePopup}
+          className="pointer-events-auto absolute right-3 top-3 z-30 flex h-11 w-11 touch-manipulation items-center justify-center rounded-full border-2 border-[#38bdf8]/70 bg-[#181b22]/95 text-[#38bdf8] shadow-xl backdrop-blur-sm hover:border-[#38bdf8] hover:bg-[#252a34] hover:text-white"
+        >
+          <Plus className="h-5 w-5" />
+        </button>
         {toolbarCollapsed ? (
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className={`pointer-events-none absolute ${toolbarPositionClass} z-20 flex items-center gap-1.5 justify-end`}
+            className="hidden"
           >
             <button
               type="button"

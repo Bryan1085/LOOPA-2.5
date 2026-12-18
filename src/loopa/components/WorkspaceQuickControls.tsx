@@ -10,6 +10,7 @@ interface WorkspaceQuickControlsProps {
   activeAppId: LoopaAppId;
   toolbarMode: LeftToolbarDisplayMode;
   barhomeVisible?: boolean;
+  fullscreen?: boolean;
   toolbarControlsId: string;
   workMode: WorkMode;
   canEdit: boolean;
@@ -38,6 +39,7 @@ export const WorkspaceQuickControls: React.FC<WorkspaceQuickControlsProps> = ({
   activeAppId,
   toolbarMode,
   barhomeVisible = true,
+  fullscreen = false,
   toolbarControlsId,
   workMode,
   canEdit,
@@ -86,13 +88,14 @@ export const WorkspaceQuickControls: React.FC<WorkspaceQuickControlsProps> = ({
       data-testid="workspace-quick-controls"
       onPointerDown={(event) => event.stopPropagation()}
       style={{
+        left: fullscreen ? '98px' : undefined,
         top: barhomeVisible
           ? 'calc(62px + env(safe-area-inset-top, 0px))'
           : 'calc(12px + env(safe-area-inset-top, 0px))',
       }}
       className="fixed left-2 z-30 flex flex-wrap items-center gap-1.5 max-w-[calc(100vw-136px)] pointer-events-none"
     >
-      <button
+      {!fullscreen && <button
         type="button"
         data-testid="left-toolbar-toggle"
         data-display-mode={toolbarMode}
@@ -116,7 +119,7 @@ export const WorkspaceQuickControls: React.FC<WorkspaceQuickControlsProps> = ({
         }`}
       >
         <Wrench className="w-4 h-4" />
-      </button>
+      </button>}
 
       <div ref={modeControlRef} className="relative pointer-events-auto">
         <button

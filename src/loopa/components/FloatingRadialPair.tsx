@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Aperture, PanelTop } from 'lucide-react';
+import { Aperture, PanelRight, PanelTop } from 'lucide-react';
 import {
   DeleteActionType,
   EdgeSelectionTool,
@@ -12,6 +12,7 @@ import {
   LightType,
   ObjectShadingMode,
   SaveStatus,
+  SculptBrushType,
   TouchControlSettings,
   TouchModifierKey,
   TouchModifierState,
@@ -32,9 +33,18 @@ import {
 } from './ShortcutsRadialMenu';
 import type { WorkspaceId } from './TopBar';
 import type { UVQuickAccessState, UVWorkspaceHandle } from './UVWorkspace';
+import { LOOPA_APP_ORDER, LOOPA_APPS } from '../core/ecosystem/apps';
+import type { LoopaAppId } from '../core/ecosystem/types';
+import { LoopaAppIcon } from './ecosystem/LoopaAppIcon';
 
 interface FloatingRadialPairProps {
   activeWorkspace: WorkspaceId;
+  interfaceFullscreen?: boolean;
+  onToggleInterfaceFullscreen?: () => void;
+  sculptBrush?: SculptBrushType;
+  onSelectSculptBrush?: (brush: SculptBrushType) => void;
+  activeAppId?: LoopaAppId | null;
+  onOpenApp?: (appId: LoopaAppId) => void;
   boundsClassName?: string;
   floatingMenusEnabled: boolean;
   touchSettings: TouchControlSettings;
@@ -164,6 +174,12 @@ interface FloatingRadialPairProps {
 
 export const FloatingRadialPair: React.FC<FloatingRadialPairProps> = ({
   activeWorkspace,
+  interfaceFullscreen = false,
+  onToggleInterfaceFullscreen,
+  sculptBrush,
+  onSelectSculptBrush,
+  activeAppId,
+  onOpenApp,
   demoMode = false,
   boundsClassName = 'left-0 right-0',
   floatingMenusEnabled,
@@ -284,6 +300,7 @@ export const FloatingRadialPair: React.FC<FloatingRadialPairProps> = ({
   const [activeMenu, setActiveMenu] = useState<
     'barhome' | 'tools' | 'shortcuts' | 'modifiers' | null
   >(null);
+  const [suiteOpen, setSuiteOpen] = useState(false);
 
   const visibleModifierKeys = (
     ['shift', 'ctrl', 'alt'] as TouchModifierKey[]
@@ -598,7 +615,86 @@ export const FloatingRadialPair: React.FC<FloatingRadialPairProps> = ({
             onSetModifier={onSetModifier}
             onToggleModifier={onToggleModifier}
             onReleaseAllModifiers={onReleaseAllModifiers}
+            sculptBrush={sculptBrush}
+            onSelectSculptBrush={onSelectSculptBrush}
           />
+
+        </>
+      )}
+      {interfaceFullscreen && onToggleLiner && (
+        <button
+          type="button"
+          data-testid="floating-fullscreen-liner-btn"
+          onClick={onToggleLiner}
+          aria-pressed={showLiner}
+          aria-label={showLiner ? 'Cerrar Liner' : 'Abrir Liner'}
+          title={showLiner ? 'Cerrar Liner' : 'Abrir Liner'}
+          className="absolute top-3 right-[82px] z-30 pointer-events-auto flex h-9 w-9 touch-manipulation items-center justify-center rounded-lg border border-[#3b4655] bg-[#171b22]/95 text-cyan-300 shadow-lg backdrop-blur-sm transition-colors hover:border-cyan-400 hover:text-white"
+        >
+          <PanelRight className="h-4 w-4" />
+        </button>
+      )}
+      {interfaceFullscreen && onOpenApp && (
+        <>
+          {suiteOpen && (
+            <button
+              type="button"
+              aria-label="Cerrar menú de aplicaciones"
+              onClick={() => setSuiteOpen(false)}
+              className="fixed inset-0 z-35 cursor-default pointer-events-auto bg-transparent"
+            />
+          )}
+          <button
+            type="button"
+            data-testid="floating-suite-radial-btn"
+            onClick={() => setSuiteOpen((open) => !open)}
+            aria-expanded={suiteOpen}
+            aria-label="Abrir aplicaciones LOOPA"
+            title="Aplicaciones LOOPA"
+            className="absolute bottom-4 right-4 z-40 pointer-events-auto flex h-12 w-12 touch-manipulation items-center justify-center rounded-full border-2 border-cyan-400/55 bg-[#181a1f] text-cyan-300 shadow-xl transition-colors hover:border-cyan-300 hover:bg-[#22252d] hover:text-white"
+          >
+            <Aperture className="h-5 w-5" />
+          </button>
+          {suiteOpen && (
+            <div
+              data-testid="floating-suite-radial"
+              onPointerDown={(event) => event.stopPropagation()}
+              className="absolute bottom-[72px] right-4 z-40 pointer-events-none h-[280px] w-[280px]"
+            >
+              <button
+                type="button"
+                onClick={() => setSuiteOpen(false)}
+                aria-label="Cerrar aplicaciones LOOPA"
+                className="pointer-events-auto absolute left-1/2 top-1/2 z-10 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-cyan-400/60 bg-[#181a1f] text-cyan-300 shadow-xl"
+              >
+                <Aperture className="h-5 w-5" />
+              </button>
+              {LOOPA_APP_ORDER.map((appId, index) => (
+                <button
+                  key={appId}
+                  type="button"
+                  data-testid={`floating-suite-app-${appId}`}
+                  style={{
+                    left: 140 + Math.cos(-Math.PI / 2 + (index / LOOPA_APP_ORDER.length) * Math.PI * 2) * 96,
+                    top: 140 + Math.sin(-Math.PI / 2 + (index / LOOPA_APP_ORDER.length) * Math.PI * 2) * 96,
+                  }}
+                  onClick={() => {
+                    setSuiteOpen(false);
+                    onOpenApp(appId);
+                  }}
+                  aria-current={activeAppId === appId ? 'page' : undefined}
+                  className={`pointer-events-auto absolute z-20 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center gap-1 rounded-full border shadow-xl ${
+                    activeAppId === appId
+                      ? 'border-cyan-400/70 bg-cyan-950/70'
+                      : 'border-[#343a47] bg-[#20232b] hover:border-cyan-400/50'
+                  }`}
+                  title={LOOPA_APPS[appId].name}
+                >
+                  <LoopaAppIcon appId={appId} className="h-5 w-5" />
+                </button>
+              ))}
+            </div>
+          )}
         </>
       )}
     </div>

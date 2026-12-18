@@ -656,7 +656,7 @@ export const MaterialNodeEditor: React.FC<MaterialNodeEditorProps> = ({
   const [selectedNodeIds, setSelectedNodeIds] = useState<Set<string>>(() => new Set());
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
-  const [toolbarCollapsed, setToolbarCollapsed] = useState(false);
+  const [toolbarCollapsed, setToolbarCollapsed] = useState(true);
   const [spacePressed, setSpacePressed] = useState(false);
   const [physicalModifiers, setPhysicalModifiers] = useState<TouchModifierState>({
     shift: false,
@@ -3812,7 +3812,7 @@ export const MaterialNodeEditor: React.FC<MaterialNodeEditorProps> = ({
       {toolbarCollapsed ? (
         <div
           onPointerDown={(event) => event.stopPropagation()}
-          className={`pointer-events-none absolute ${toolbarPositionClass} z-20 flex items-center gap-1.5 justify-end`}
+          className="hidden"
         >
           <button
             type="button"

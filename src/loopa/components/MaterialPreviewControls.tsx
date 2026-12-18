@@ -1,6 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Sun } from 'lucide-react';
+import { ViewportDisplayMode } from '../core/project/types';
+import { DISPLAY_MODES, XRAY_PRESETS } from './ViewportDisplaySelector';
 
 export type MaterialBackgroundMode = 'default' | 'color' | 'transparent';
 
@@ -19,6 +21,11 @@ interface MaterialPreviewControlsProps {
   onChangeBackgroundColor: (color: string) => void;
   onChangeEnvironmentRotation: (rotation: number) => void;
   onChangeEnvironmentIntensity: (intensity: number) => void;
+  displayMode?: ViewportDisplayMode;
+  xrayTransparency?: number;
+  onSelectDisplayMode?: (mode: ViewportDisplayMode) => void;
+  onChangeXrayTransparency?: (value: number) => void;
+  onToggleWireframeOverlay?: () => void;
   className?: string;
 }
 
@@ -31,6 +38,11 @@ export function MaterialPreviewControls({
   onChangeBackgroundColor,
   onChangeEnvironmentRotation,
   onChangeEnvironmentIntensity,
+  displayMode,
+  xrayTransparency = 50,
+  onSelectDisplayMode,
+  onChangeXrayTransparency,
+  onToggleWireframeOverlay,
   className = '',
 }: MaterialPreviewControlsProps) {
   const [open, setOpen] = useState(false);
@@ -38,6 +50,23 @@ export function MaterialPreviewControls({
     null,
   );
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (
+        !triggerRef.current?.contains(target) &&
+        !popoverRef.current?.contains(target)
+      ) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', closeOutside, true);
+    return () =>
+      document.removeEventListener('pointerdown', closeOutside, true);
+  }, [open]);
 
   const togglePopover = () => {
     if (open) {
@@ -87,6 +116,7 @@ export function MaterialPreviewControls({
         popoverPosition &&
         createPortal(
           <section
+            ref={popoverRef}
             role="dialog"
             aria-label="Ajustes de entorno de materiales"
             onPointerDown={(event) => event.stopPropagation()}
@@ -101,6 +131,52 @@ export function MaterialPreviewControls({
             }}
             className="z-[10000] space-y-4 rounded-xl border border-[#343a47] bg-[#181a1f]/[.98] p-4 text-[#cbd5e1] shadow-2xl backdrop-blur"
           >
+          {onSelectDisplayMode && displayMode && (
+            <div>
+              <h2 className="text-xs font-bold text-white">Vista del visor</h2>
+              <div className="mt-2 grid grid-cols-2 gap-1.5">
+                {DISPLAY_MODES.map((mode) => (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    aria-pressed={displayMode === mode.id}
+                    onClick={() => onSelectDisplayMode(mode.id)}
+                    className={`min-h-9 rounded-md border px-2 text-[10px] ${
+                      displayMode === mode.id
+                        ? 'border-[#fbbf24]/70 bg-[#292313] text-[#fde68a]'
+                        : 'border-[#343a47] bg-[#20232b] text-[#9ca3af] hover:text-white'
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                ))}
+              </div>
+              {displayMode === 'xray' && onChangeXrayTransparency && (
+                <label className="mt-2 flex items-center justify-between gap-2 text-[10px] text-[#9ca3af]">
+                  Transparencia X-Ray
+                  <select
+                    aria-label="Transparencia X-Ray"
+                    value={xrayTransparency}
+                    onChange={(event) => onChangeXrayTransparency(Number(event.currentTarget.value))}
+                    className="h-8 rounded border border-[#343a47] bg-[#20232b] px-2 text-[#e5e7eb]"
+                  >
+                    {XRAY_PRESETS.map((preset) => (
+                      <option key={preset.value} value={preset.value}>{preset.label}</option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              {onToggleWireframeOverlay && (
+                <button
+                  type="button"
+                  onClick={onToggleWireframeOverlay}
+                  className="mt-2 h-8 w-full rounded-md border border-[#343a47] bg-[#20232b] px-2 text-[10px] text-[#cbd5e1] hover:border-[#fbbf24]"
+                >
+                  Alternar wireframe sobre sólido
+                </button>
+              )}
+            </div>
+          )}
           <div>
             <h2 className="text-xs font-bold text-white">Fondo del visor</h2>
             <div className="mt-2 grid grid-cols-3 gap-1">

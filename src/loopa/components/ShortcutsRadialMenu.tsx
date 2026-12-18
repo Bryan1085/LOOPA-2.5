@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, X } from 'lucide-react';
+import { Brush, Keyboard, X } from 'lucide-react';
 import {
   FloatingMenuCorner,
   FloatingMenuSize,
+  SculptBrushType,
   WorkMode,
 } from '../core/project/types';
+import { SCULPT_BRUSH_DEFS } from '../core/mesh/sculptBrushes';
 import type { WorkspaceId } from './TopBar';
+import { SculptBrushThumbnail } from './SculptBrushThumbnail';
 
 export type PhysicalShortcutKey =
   | 'e'
@@ -112,6 +115,8 @@ export interface ShortcutsRadialMenuProps {
   onToggleModifier?: (key: 'shift' | 'ctrl' | 'alt') => void;
   onReleaseAllModifiers?: () => void;
   shortcutBindings?: Record<'extrude' | 'scale' | 'rotate' | 'move' | 'connect' | 'inset' | 'merge' | 'linked' | 'separate' | 'select_all' | 'hide_toggle' | 'duplicate', string>;
+  sculptBrush?: SculptBrushType;
+  onSelectSculptBrush?: (brush: SculptBrushType) => void;
 }
 
 export const ShortcutsRadialMenu: React.FC<ShortcutsRadialMenuProps> = ({
@@ -133,6 +138,8 @@ export const ShortcutsRadialMenu: React.FC<ShortcutsRadialMenuProps> = ({
   onToggleModifier,
   onReleaseAllModifiers,
   shortcutBindings,
+  sculptBrush,
+  onSelectSculptBrush,
 }) => {
   const [viewportSize, setViewportSize] = useState({ width: 800, height: 600 });
   const [customPos, setCustomPos] = useState<{ xPct: number; yPct: number } | null>(
@@ -232,7 +239,7 @@ export const ShortcutsRadialMenu: React.FC<ShortcutsRadialMenuProps> = ({
     };
   }, [btnSize, buttonPos, effectiveRadius, viewportSize]);
 
-  if (activeWorkspace !== 'layout' || workMode === 'sculpt') {
+  if (activeWorkspace === 'code') {
     return null;
   }
 
@@ -338,10 +345,21 @@ export const ShortcutsRadialMenu: React.FC<ShortcutsRadialMenuProps> = ({
           title="Abrir menú radial de teclas (E, S, R, G, J, I, M, L, P) (arrastrar para reubicar)"
           aria-label="Abrir menú radial de teclas físicas"
         >
-          <Keyboard className="w-5 h-5" />
-          <span className="text-[8px] font-bold tracking-wider leading-none mt-0.5 text-cyan-200">
-            TECLAS
-          </span>
+          {workMode === 'sculpt' ? (
+            <>
+              <Brush className="w-5 h-5" />
+              <span className="text-[8px] font-bold tracking-wider leading-none text-cyan-200">
+                PINCEL
+              </span>
+            </>
+          ) : (
+            <>
+              <Keyboard className="w-5 h-5" />
+              <span className="text-[8px] font-bold tracking-wider leading-none mt-0.5 text-cyan-200">
+                TECLAS
+              </span>
+            </>
+          )}
         </button>
       )}
 
@@ -364,7 +382,43 @@ export const ShortcutsRadialMenu: React.FC<ShortcutsRadialMenuProps> = ({
               className="rounded-full border border-cyan-400/35 bg-[#12161f]/75 -translate-x-1/2 -translate-y-1/2 absolute left-0 top-0 pointer-events-none backdrop-blur-sm"
             />
 
-            {SHORTCUT_SLOTS.map((slot, idx) => {
+            {workMode === 'sculpt' &&
+              SCULPT_BRUSH_DEFS.map((brush, idx) => {
+                const angle =
+                  -Math.PI / 2 + (idx / SCULPT_BRUSH_DEFS.length) * Math.PI * 2;
+                const ix = Math.cos(angle) * effectiveRadius;
+                const iy = Math.sin(angle) * effectiveRadius;
+                const active = sculptBrush === brush.id;
+                return (
+                  <button
+                    key={brush.id}
+                    type="button"
+                    data-testid={`floating-radial-sculpt-brush-${brush.id}`}
+                    onClick={() => {
+                      onSelectSculptBrush?.(brush.id);
+                      onOpenChange(false);
+                    }}
+                    style={{ left: ix, top: iy }}
+                    title={brush.description}
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 w-[66px] h-[58px] rounded-xl border shadow-lg flex flex-col items-center justify-center gap-1 px-1 transition-transform duration-150 active:scale-95 touch-manipulation ${
+                      active
+                        ? 'border-cyan-300 bg-cyan-950/90 text-white ring-2 ring-cyan-300/60'
+                        : 'bg-[#1a202c] hover:bg-[#252e3f] border-cyan-400/45 text-[#f3f4f6]'
+                    }`}
+                  >
+                    <SculptBrushThumbnail
+                      brush={brush.id}
+                      active={active}
+                      compact
+                    />
+                    <span className="text-[10px] font-semibold leading-none tracking-tight truncate max-w-[60px]">
+                      {brush.shortLabel}
+                    </span>
+                  </button>
+                );
+              })}
+
+            {workMode !== 'sculpt' && SHORTCUT_SLOTS.map((slot, idx) => {
               const configuredKey = shortcutBindings?.[slot.action] || slot.badge;
               const displayKey = configuredKey.length === 1 ? configuredKey.toUpperCase() : configuredKey;
               const angle =

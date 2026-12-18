@@ -156,6 +156,7 @@ interface Viewport3DProps {
   onToggleProjection: (projection: CameraProjection) => void;
   onToggleXray: () => void;
   onSelectDisplayMode?: (mode: ViewportDisplayMode) => void;
+  onChangeXrayTransparency?: (value: number) => void;
   onToggleWireframeOverlay?: () => void;
   onToggleFaceOrientation: () => void;
   onToggleGrid: () => void;
@@ -222,6 +223,7 @@ interface Viewport3DProps {
   highlightedNgonObjectId?: string | null;
   highlightedNgonFaceIds?: string[];
   viewportProfile?: ViewportProfile;
+  interfaceFullscreen?: boolean;
   initialCameraPosition?: Vec3;
   initialCameraTarget?: Vec3;
   viewportLabel?: string;
@@ -286,6 +288,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       onToggleProjection,
       onToggleXray,
       onSelectDisplayMode,
+      onChangeXrayTransparency,
       onToggleWireframeOverlay,
       onToggleFaceOrientation,
       onToggleGrid,
@@ -342,6 +345,7 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
       highlightedNgonObjectId = null,
       highlightedNgonFaceIds = [],
       viewportProfile = 'modeler',
+      interfaceFullscreen = false,
       initialCameraPosition,
       initialCameraTarget,
       viewportLabel,
@@ -1550,10 +1554,15 @@ export const Viewport3D = React.forwardRef<Viewport3DHandle, Viewport3DProps>(
           </div>
         )}
 
-        {(viewportProfile === 'materials' || settings.displayMode === 'material') &&
+        {interfaceFullscreen &&
           onUpdateSettings && (
           <MaterialPreviewControls
             className="top-3 right-[130px]"
+            displayMode={settings.displayMode}
+            xrayTransparency={settings.xrayTransparency ?? 50}
+            onSelectDisplayMode={onSelectDisplayMode}
+            onChangeXrayTransparency={onChangeXrayTransparency}
+            onToggleWireframeOverlay={onToggleWireframeOverlay}
             backgroundMode={settings.materialBackgroundMode ?? 'default'}
             backgroundColor={settings.materialBackgroundColor ?? '#15181e'}
             environmentRotation={settings.materialEnvironmentRotation ?? 0}

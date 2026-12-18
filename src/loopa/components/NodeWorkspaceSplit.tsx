@@ -118,22 +118,6 @@ export const NodeWorkspaceSplit: React.FC<NodeWorkspaceSplitProps> = ({
           }}
         >
           {children}
-          {sceneVisible && inlineToggleCount === 0 && (
-            <button
-              type="button"
-              data-testid="node-toggle-3d-viewport"
-              aria-label="Ocultar visor 3D"
-              title="Ocultar visor 3D y expandir el editor de nodos"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                setSceneVisible(false);
-              }}
-              className="absolute top-3 right-3 z-30 flex h-10 w-10 items-center justify-center rounded-full border-2 border-[#38bdf8]/70 bg-[#181b22]/90 text-[#cbd5e1] shadow-lg backdrop-blur-sm hover:border-[#38bdf8] hover:bg-[#252a34] hover:text-white touch-manipulation"
-            >
-              <EyeOff className="h-5 w-5 text-[#38bdf8]" />
-            </button>
-          )}
         </div>
 
         <div
@@ -166,9 +150,24 @@ export const NodeWorkspaceSplit: React.FC<NodeWorkspaceSplitProps> = ({
           onPointerMove={resizeFromPointer}
           onPointerUp={stopResizing}
           onPointerCancel={stopResizing}
-        />
+        >
+          <button
+            type="button"
+            data-testid="node-toggle-3d-viewport"
+            aria-label="Ocultar visor 3D"
+            title="Ocultar visor 3D"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              setSceneVisible(false);
+            }}
+            className="absolute left-1/2 top-1/2 z-30 flex h-9 w-9 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-[#38bdf8]/70 bg-[#181b22]/95 text-[#38bdf8] shadow-lg backdrop-blur-sm hover:border-[#38bdf8] hover:text-white touch-manipulation"
+          >
+            <EyeOff className="h-4 w-4" />
+          </button>
+        </div>
 
-        {!sceneVisible && inlineToggleCount === 0 && (
+        {!sceneVisible && (
           <button
             type="button"
             data-testid="node-toggle-3d-viewport"
@@ -176,10 +175,9 @@ export const NodeWorkspaceSplit: React.FC<NodeWorkspaceSplitProps> = ({
             title="Mostrar visor 3D restaurando la escena y el tamaño anterior"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => setSceneVisible(true)}
-            className={`absolute ${fallbackButtonPositionClass} z-50 flex h-10 touch-manipulation items-center gap-2 rounded-lg border-2 border-[#38bdf8]/70 bg-[#181b22]/95 px-3.5 text-[11px] font-semibold text-[#e2e8f0] shadow-lg backdrop-blur-sm hover:border-[#38bdf8] hover:bg-[#252a34] hover:text-white`}
+            className="absolute left-3 top-1/2 z-50 flex h-9 w-9 -translate-y-1/2 touch-manipulation items-center justify-center rounded-full border-2 border-[#38bdf8]/70 bg-[#181b22]/95 text-[#38bdf8] shadow-lg backdrop-blur-sm hover:border-[#38bdf8] hover:bg-[#252a34] hover:text-white"
           >
-            <Eye className="h-4 w-4 text-[#38bdf8]" />
-            <span>Mostrar visor 3D</span>
+            <Eye className="h-4 w-4" />
           </button>
         )}
 

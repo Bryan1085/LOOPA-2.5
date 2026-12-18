@@ -188,6 +188,7 @@ export default function App() {
   const [toolbarPrefs, setToolbarPrefs] = useState<ToolbarLayoutPreferences>(
     () => loadToolbarLayoutPreferences(),
   );
+  const [interfaceFullscreen, setInterfaceFullscreen] = useState(false);
   const [selectedMaterialId, setSelectedMaterialId] = useState<string | null>(
     null,
   );
@@ -206,15 +207,80 @@ export default function App() {
   );
 
   const handleToggleBarhome = useCallback(() => {
+    if (interfaceFullscreen) {
+      setInterfaceFullscreen(false);
+      updateToolbarPrefs((prev) => ({
+        ...prev,
+        barhomeVisible: true,
+        leftToolbarMode:
+          prev.leftToolbarMode === 'hidden' ? 'expanded' : prev.leftToolbarMode,
+      }));
+      if (document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => undefined);
+      }
+      return;
+    }
+
+    const shouldEnterFullscreen = toolbarPrefs.barhomeVisible;
+    if (shouldEnterFullscreen) {
+      setInterfaceFullscreen(true);
+      updateToolbarPrefs((prev) => ({
+        ...prev,
+        barhomeVisible: false,
+        leftToolbarMode: 'hidden',
+        linerVisible: false,
+      }));
+      if (!document.fullscreenElement) {
+        void document.documentElement.requestFullscreen().catch(() => undefined);
+      }
+      return;
+    }
+
     updateToolbarPrefs((prev) => ({
       ...prev,
       barhomeVisible: !prev.barhomeVisible,
+      linerVisible: prev.barhomeVisible ? false : prev.linerVisible,
       leftToolbarMode:
         prev.barhomeVisible ? 'hidden' : prev.leftToolbarMode === 'hidden'
           ? 'expanded'
           : prev.leftToolbarMode,
     }));
-  }, [updateToolbarPrefs]);
+  }, [interfaceFullscreen, toolbarPrefs.barhomeVisible, updateToolbarPrefs]);
+
+  const handleToggleInterfaceFullscreen = useCallback(async () => {
+    const nextFullscreen = !interfaceFullscreen;
+    setInterfaceFullscreen(nextFullscreen);
+    updateToolbarPrefs((prev) => ({
+      ...prev,
+      barhomeVisible: !nextFullscreen,
+      leftToolbarMode: nextFullscreen
+        ? 'hidden'
+        : prev.leftToolbarMode === 'hidden'
+          ? 'expanded'
+          : prev.leftToolbarMode,
+      linerVisible: nextFullscreen ? false : prev.linerVisible,
+    }));
+
+    try {
+      if (nextFullscreen && !document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else if (!nextFullscreen && document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Interface-clean mode remains available even when the browser blocks fullscreen.
+    }
+  }, [interfaceFullscreen, updateToolbarPrefs]);
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      if (document.fullscreenElement) return;
+      setInterfaceFullscreen(false);
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () =>
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
 
   const handleToggleLeftToolbar = useCallback(() => {
     updateToolbarPrefs((prev) => ({
@@ -3746,6 +3812,7 @@ export default function App() {
             activeAppId={activeAppId}
             toolbarMode={toolbarPrefs.leftToolbarMode}
             barhomeVisible={toolbarPrefs.barhomeVisible}
+            fullscreen={interfaceFullscreen}
             toolbarControlsId={
               activeAppId === 'uvs'
                 ? 'uv-workspace-toolbar'
@@ -4252,6 +4319,7 @@ export default function App() {
         >
         <Viewport3D
           ref={viewportRef}
+          interfaceFullscreen={interfaceFullscreen}
           viewportProfile={activeView === 'materials' ? 'materials' : 'modeler'}
           viewportLabel={
             activeView === 'nodes'
@@ -4438,6 +4506,14 @@ export default function App() {
             <FloatingRadialPair
               demoMode={DEMO_MODE}
               activeWorkspace={activeView}
+              activeAppId={activeAppId}
+              onOpenApp={(appId) => {
+                void handleShareWithEcosystem(appId);
+              }}
+              interfaceFullscreen={interfaceFullscreen}
+              onToggleInterfaceFullscreen={handleToggleInterfaceFullscreen}
+              sculptBrush={store.sculptSettings.brush}
+              onSelectSculptBrush={store.setSculptBrush}
               boundsClassName={radialBoundsClass}
               floatingMenusEnabled={store.settings.touch.floatingMenuEnabled}
               touchSettings={store.settings.touch}
