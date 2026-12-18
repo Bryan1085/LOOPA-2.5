@@ -376,6 +376,7 @@ export class ViewportEngine {
   private editAllEdgesLine: THREE.LineSegments;
   private editSelectedEdgesLine: LineSegments2;
   private editSeamEdgesLine: LineSegments2;
+  private editInfluenceEdgesLine: LineSegments2;
   private slideGuideLines: THREE.LineSegments;
   private editSeamEdgeBars: THREE.InstancedMesh;
   private loopCutPreviewBars: THREE.InstancedMesh;
@@ -744,6 +745,26 @@ export class ViewportEngine {
     );
     this.editSeamEdgesLine.renderOrder = 5;
 
+    const influenceEdgesMaterial = new LineMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      linewidth: 2.8,
+      transparent: true,
+      opacity: 0.96,
+      depthTest: false,
+      depthWrite: false,
+      worldUnits: false,
+    });
+    influenceEdgesMaterial.resolution.set(
+      this.container.clientWidth || 1,
+      this.container.clientHeight || 1,
+    );
+    this.editInfluenceEdgesLine = new LineSegments2(
+      new LineSegmentsGeometry(),
+      influenceEdgesMaterial,
+    );
+    this.editInfluenceEdgesLine.renderOrder = 4;
+
     const barGeo = new THREE.BoxGeometry(1, 1, 1);
     const seamBarMat = new THREE.MeshBasicMaterial({
       color: 0xff2e63,
@@ -865,6 +886,7 @@ export class ViewportEngine {
       this.editSelectedFacesMesh,
       this.editAllEdgesLine,
       this.editSelectedEdgesLine,
+      this.editInfluenceEdgesLine,
       this.editSeamEdgesLine,
       this.slideGuideLines,
       this.editSeamEdgeBars,
@@ -6607,6 +6629,49 @@ export class ViewportEngine {
     this.editSeamEdgesLine.geometry = seamGeo;
     this.editSeamEdgesLine.visible = seamCoords.length > 0;
 
+    // Edge Influence / Bevel Weight overlay (0-100 gradient: cyan -> violet -> magenta)
+    const infCoords: number[] = [];
+    const infColors: number[] = [];
+    for (const edge of mesh.edges) {
+      const infVal =
+        typeof edge.influence === 'number' && edge.influence > 0
+          ? edge.influence
+          : typeof edge.bevelWeight === 'number' && edge.bevelWeight > 0
+            ? edge.bevelWeight * 100
+            : 0;
+      if (infVal > 0) {
+        const v0 = mesh.getVertex(edge.v0);
+        const v1 = mesh.getVertex(edge.v1);
+        if (v0 && v1) {
+          infCoords.push(...v0.position, ...v1.position);
+          const t = Math.max(0, Math.min(1, infVal / 100));
+          let r: number;
+          let g: number;
+          let b: number;
+          if (t <= 0.5) {
+            const k = t * 2;
+            r = 0.133 + (0.659 - 0.133) * k;
+            g = 0.827 + (0.333 - 0.827) * k;
+            b = 0.933 + (0.969 - 0.933) * k;
+          } else {
+            const k = (t - 0.5) * 2;
+            r = 0.659 + (0.957 - 0.659) * k;
+            g = 0.333 + (0.247 - 0.333) * k;
+            b = 0.969 + (0.369 - 0.969) * k;
+          }
+          infColors.push(r, g, b, r, g, b);
+        }
+      }
+    }
+    const infGeo = new LineSegmentsGeometry();
+    if (infCoords.length > 0) {
+      infGeo.setPositions(infCoords);
+      infGeo.setColors(infColors);
+    }
+    this.editInfluenceEdgesLine.geometry.dispose();
+    this.editInfluenceEdgesLine.geometry = infGeo;
+    this.editInfluenceEdgesLine.visible = infCoords.length > 0;
+
     if (!this.loopCutPreviewMode && seamEdgePairs.length > 0) {
       if (this.editSeamEdgeBars.instanceMatrix.count < seamEdgePairs.length) {
         const oldBar = this.editSeamEdgeBars;
@@ -7224,6 +7289,7 @@ export class ViewportEngine {
     this.renderer.setSize(width, height, false);
     this.composer.setSize(width, height);
     (this.editSeamEdgesLine.material as LineMaterial).resolution.set(width, height);
+    (this.editInfluenceEdgesLine.material as LineMaterial).resolution.set(width, height);
     (this.editSelectedEdgesLine.material as LineMaterial).resolution.set(width, height);
     this.requestRender();
   }
@@ -7530,6 +7596,8 @@ export class ViewportEngine {
     (this.slideGuideLines.material as THREE.Material).dispose();
     this.editSeamEdgesLine.geometry.dispose();
     (this.editSeamEdgesLine.material as THREE.Material).dispose();
+    this.editInfluenceEdgesLine.geometry.dispose();
+    (this.editInfluenceEdgesLine.material as THREE.Material).dispose();
     (this.editSeamEdgeBars.material as THREE.Material).dispose();
     this.editSelectedEdgesLine.geometry.dispose();
     this.editSelectedEdgesLine.material.dispose();

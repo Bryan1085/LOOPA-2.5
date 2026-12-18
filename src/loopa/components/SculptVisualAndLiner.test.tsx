@@ -274,4 +274,106 @@ describe('Geometry Nodes in Liner Modifiers + Aplicar Bake', () => {
     expect(undoneObj?.proceduralNodeGraph).toBeDefined();
     expect(isManuallyEditableMeshObject(undoneObj, result.current.renderedObjects)).toBe(false);
   });
+
+  it('renders Bevel Weight panel and updates weights strictly on the selected mesh only', async () => {
+    const objA = createDefaultSceneObject('col_default');
+    objA.name = 'MallaA';
+    objA.modifiers = [
+      {
+        id: 'mod_bevel_1',
+        type: 'bevel',
+        enabled: true,
+        showInViewport: true,
+        expanded: true,
+        params: {
+          amount: 0.08,
+          segments: 2,
+          limitMethod: 'weight',
+          angleLimit: 30,
+          clampOverlap: true,
+          hardenNormals: false,
+          profile: 0.5,
+          useInfluence: false,
+        },
+      },
+    ];
+    const objB = createDefaultSceneObject('col_default');
+    objB.name = 'MallaB';
+    const selectedEdgeId = objA.mesh.edges[0]?.id;
+    expect(selectedEdgeId).toBeTruthy();
+
+    const onSetMeshBevelWeight = vi.fn();
+    render(
+      <ModifierStackPanel
+        selectedObject={objA}
+        sceneObjects={[objA, objB]}
+        workMode="edit"
+        editSelectionMode="edge"
+        selectedComponentIds={new Set([selectedEdgeId!])}
+        diagnostics={{}}
+        evaluatedVertexCount={objA.mesh.vertices.length}
+        evaluatedFaceCount={objA.mesh.faces.length}
+        hasActiveModifiers={true}
+        onAddModifier={vi.fn()}
+        onUpdateModifier={vi.fn()}
+        onReorderModifier={vi.fn()}
+        onRemoveModifier={vi.fn()}
+        onApplyModifier={vi.fn()}
+        onSetMeshBevelWeight={onSetMeshBevelWeight}
+      />,
+    );
+
+    expect(screen.getByTestId('bevel-weight-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('bevel-weight-target-badge')).toHaveTextContent(
+      'Solo: MallaA',
+    );
+
+    fireEvent.click(screen.getByTestId('bevel-weight-preset-75'));
+    expect(onSetMeshBevelWeight).toHaveBeenCalledWith(
+      objA.id,
+      75,
+      'selection',
+      true,
+    );
+
+    // Store isolation test: setMeshBevelWeight modifies only selectedObject, leaving other objects untouched
+    const { result } = renderHook(() => useModelerStore());
+    await act(async () => {
+      await result.current.addPrimitive('cube');
+    });
+    const firstId = result.current.selectedObjectId!;
+    await act(async () => {
+      await result.current.addPrimitive('cube');
+    });
+    const secondId = result.current.selectedObjectId!;
+    expect(firstId).not.toBe(secondId);
+
+    const secondMeshBefore = result.current.renderedObjects.find(
+      (o) => o.id === secondId,
+    )!;
+    const secondEdge0 = secondMeshBefore.mesh.edges[0].id;
+    act(() => {
+      result.current.toggleWorkMode('edit');
+    });
+    act(() => {
+      result.current.changeEditSelectionMode('edge');
+    });
+    act(() => {
+      result.current.selectComponentFromViewport(secondEdge0, 'edge', false);
+    });
+    act(() => {
+      result.current.setMeshBevelWeight(secondId, 60, 'selection', true);
+    });
+
+    const firstAfter = result.current.renderedObjects.find((o) => o.id === firstId)!;
+    const secondAfter = result.current.renderedObjects.find((o) => o.id === secondId)!;
+    expect(secondAfter.mesh.edges[0].influence).toBe(60);
+    expect(secondAfter.mesh.edges[0].bevelWeight).toBeCloseTo(0.6, 4);
+    expect(secondAfter.mesh.edges[1].bevelWeight).toBeUndefined();
+    expect(
+      firstAfter.mesh.edges.every(
+        (e) => e.bevelWeight === undefined && e.influence === undefined,
+      ),
+    ).toBe(true);
+  });
 });

@@ -113,6 +113,61 @@ describe('Galería: subir proyecto a la base de datos', () => {
     const nameInput = screen.getByLabelText('Nombre del modelo') as HTMLInputElement;
     expect(nameInput.value).toBe('Cabaña');
     expect(screen.getByText(/16 vértices · 12 caras/)).toBeTruthy();
+
+    const categorySelect = screen.getByLabelText('Categoría') as HTMLSelectElement;
+    expect(categorySelect.value).toBe('architecture');
+    const tagsInput = screen.getByLabelText('Etiquetas (separadas por coma)') as HTMLInputElement;
+    expect(tagsInput.value).toContain('cabana');
+    expect(screen.getByText(/Se compartirá en la BD web pública para que la IA vaya aprendiendo/i)).toBeTruthy();
+  });
+
+  it('revela el botón Compartir al hacer clic derecho en la miniatura sin abrir el proyecto', () => {
+    const onOpenProject = vi.fn().mockResolvedValue(true);
+    const onShareProject = vi.fn();
+    const projects: ProjectSummary[] = [
+      {
+        id: 'proj_chair',
+        name: 'Silla Moderna',
+        createdAt: 1000,
+        updatedAt: 2000,
+        objectCount: 1,
+        folderId: null,
+        thumbnailDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      },
+    ];
+
+    render(
+      <LoopaEcosystemLanding
+        projects={projects}
+        folders={[]}
+        activeProjectId="other"
+        onOpenProject={onOpenProject}
+        onCreateProjectModal={vi.fn()}
+        onSyncProject={vi.fn()}
+        onRenameProject={vi.fn()}
+        onDuplicateProject={vi.fn()}
+        onDeleteProjects={vi.fn()}
+        onImportModelFiles={vi.fn()}
+        onOpenModeler={vi.fn()}
+        onOpenSculpt={vi.fn()}
+        onOpenMaterials={vi.fn()}
+        onOpenUVs={vi.fn()}
+        onOpenNodes={vi.fn()}
+        onOpenCode={vi.fn()}
+        onShareProject={onShareProject}
+        onNotify={vi.fn()}
+      />,
+    );
+
+    const card = screen.getByTestId('gallery-project-card');
+    expect(card.getAttribute('data-swiped')).toBe('false');
+
+    fireEvent.contextMenu(card);
+    expect(card.getAttribute('data-swiped')).toBe('true');
+
+    fireEvent.click(screen.getByTestId('gallery-share-proj_chair'));
+    expect(onShareProject).toHaveBeenCalledWith(projects[0]);
+    expect(onOpenProject).not.toHaveBeenCalled();
   });
 
   it('no precarga datos de una escena navideña previa y permite cargar archivo externo y limpiar campos', () => {

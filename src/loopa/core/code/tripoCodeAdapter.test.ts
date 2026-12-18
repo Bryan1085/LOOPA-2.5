@@ -315,4 +315,76 @@ describe('Tripo AI 3D generation adapter', () => {
     const resolved = registry.resolveAdapter();
     expect(resolved.resolvedProvider).toBe('tripo');
   });
+
+  it('includes learned Web DB examples in Tripo AI text-to-model prompt', async () => {
+    const glb = buildMinimalCubeGlbBuffer();
+    let capturedPrompt = '';
+
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === 'https://openapi.tripo3d.ai/v3/generation/text-to-model') {
+        const body = JSON.parse(String(init?.body)) as { prompt?: string };
+        capturedPrompt = body.prompt ?? '';
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ code: 0, data: { task_id: 'task_learned_1' } }),
+          text: async () => '',
+        } as unknown as Response;
+      }
+      if (url === 'https://openapi.tripo3d.ai/v3/tasks/task_learned_1') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: {
+              status: 'success',
+              output: { model_url: 'https://cdn.tripo3d.ai/outputs/vase.glb' },
+            },
+          }),
+          text: async () => '',
+        } as unknown as Response;
+      }
+      if (url === 'https://cdn.tripo3d.ai/outputs/vase.glb') {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-length': String(glb.byteLength) }),
+          arrayBuffer: async () => glb,
+        } as unknown as Response;
+      }
+      throw new Error(`Unexpected URL ${url}`);
+    });
+
+    const adapter = createTripoCodeGenerationAdapter({
+      apiKey: 'tsk_test_key',
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      pollIntervalMs: 1,
+    });
+
+    await adapter.generate({
+      prompt: 'Crea un jarrón elegante',
+      referenceImages: [],
+      learnedExamples: [
+        {
+          name: 'Jarrón Cristal',
+          category: 'prop',
+          prompt: 'Jarrón alto con cuello estrecho',
+          summary: 'Silueta curva de revolución',
+          tags: ['jarron'],
+          boundsSize: [0.5, 0.5, 1.4],
+          geometryProfile: {
+            isLatheLike: true,
+            boundsSize: [0.5, 0.5, 1.4],
+            aspect: { widthToDepth: 1, heightToFootprint: 2.8 },
+            vertexCount: 40,
+          },
+          parts: [],
+        },
+      ],
+    });
+
+    expect(capturedPrompt).toContain('Referencia BD: Jarrón Cristal [0.5x0.5x1.4]');
+    expect(capturedPrompt).toContain('perfil revolución');
+    expect(capturedPrompt).toContain('Silueta curva');
+  });
 });

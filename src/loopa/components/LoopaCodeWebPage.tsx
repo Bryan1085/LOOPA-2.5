@@ -36,6 +36,7 @@ import {
   fetchLearnedModels,
   fetchPublicLearnedModels,
   findStrongLearnedMatch,
+  getLearnedModelsRevision,
   incrementLearnedModelUsage,
   reconstructDesignFromLearnedModelAsync,
   selectRelevantLearnedExamples,
@@ -115,6 +116,8 @@ export default function LoopaCodeWebPage() {
   const [cloudDbError, setCloudDbError] = useState<string | null>(null);
   const [dbModalOpen, setDbModalOpen] = useState(false);
   const [dbModalTab, setDbModalTab] = useState<'library' | 'upload'>('library');
+  const lastCloudSyncAtRef = useRef<number>(0);
+  const cloudSyncRevisionRef = useRef<number>(-1);
   const [viewerDisplayMode, setViewerDisplayMode] =
     useState<ViewportDisplayMode>('material');
 
@@ -173,6 +176,8 @@ export default function LoopaCodeWebPage() {
           ? await fetchLearnedModels(user.uid)
           : await fetchPublicLearnedModels(50);
       setCloudModels(records);
+      lastCloudSyncAtRef.current = Date.now();
+      cloudSyncRevisionRef.current = getLearnedModelsRevision();
     } catch (loadErr) {
       setCloudDbError(
         loadErr instanceof Error
@@ -330,15 +335,23 @@ export default function LoopaCodeWebPage() {
         throw new Error('El modelo de IA seleccionado no admite imágenes de referencia.');
       }
       let activeCloudModels = cloudModels;
-      if (activeCloudModels.length === 0) {
+      const currentRevision = getLearnedModelsRevision();
+      const cloudCacheStale =
+        activeCloudModels.length === 0 ||
+        currentRevision !== cloudSyncRevisionRef.current ||
+        Date.now() - lastCloudSyncAtRef.current > 30_000;
+      if (cloudCacheStale) {
         try {
-          activeCloudModels =
+          const refreshed =
             authReady && user
               ? await fetchLearnedModels(user.uid)
               : await fetchPublicLearnedModels(50);
-          if (activeCloudModels.length > 0) setCloudModels(activeCloudModels);
+          activeCloudModels = refreshed;
+          setCloudModels(refreshed);
+          lastCloudSyncAtRef.current = Date.now();
+          cloudSyncRevisionRef.current = currentRevision;
         } catch {
-          // Keep going gracefully without blocking generation
+          // Keep going gracefully with cached models without blocking generation
         }
       }
 

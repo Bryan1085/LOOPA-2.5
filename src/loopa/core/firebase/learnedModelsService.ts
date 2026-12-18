@@ -574,6 +574,81 @@ export async function fetchLearnedModels(
   );
 }
 
+let learnedModelsRevision = 0;
+
+export function getLearnedModelsRevision(): number {
+  return learnedModelsRevision;
+}
+
+export function markLearnedModelsDirty(): void {
+  learnedModelsRevision += 1;
+}
+
+const CATEGORY_KEYWORDS: Array<{ category: LearnedModelCategory; words: string[] }> = [
+  {
+    category: 'furniture',
+    words: ['silla', 'mesa', 'sofa', 'sillon', 'escritorio', 'cama', 'estante', 'mueble', 'banco', 'taburete', 'chair', 'table', 'desk', 'sofa', 'bed', 'shelf', 'cabinet'],
+  },
+  {
+    category: 'architecture',
+    words: ['casa', 'cabana', 'edificio', 'torre', 'puente', 'arco', 'columna', 'techo', 'pared', 'puerta', 'ventana', 'templo', 'castillo', 'house', 'cabin', 'building', 'bridge', 'arch', 'tower'],
+  },
+  {
+    category: 'vehicle',
+    words: ['coche', 'auto', 'carro', 'camion', 'moto', 'avion', 'nave', 'cohete', 'barco', 'bici', 'tren', 'rueda', 'vehiculo', 'car', 'truck', 'ship', 'rocket', 'plane', 'bike', 'vehicle'],
+  },
+  {
+    category: 'character',
+    words: ['robot', 'personaje', 'humano', 'avatar', 'monstruo', 'guerrero', 'muneco', 'animal', 'perro', 'gato', 'dragon', 'character', 'hero', 'creature', 'dog', 'cat'],
+  },
+  {
+    category: 'nature',
+    words: ['arbol', 'planta', 'flor', 'roca', 'piedra', 'montana', 'hoja', 'tronco', 'bosque', 'cristal', 'tree', 'plant', 'flower', 'rock', 'mountain', 'leaf'],
+  },
+  {
+    category: 'mechanical',
+    words: ['engranaje', 'motor', 'turbin', 'pistola', 'espada', 'casco', 'escudo', 'drone', 'brazo', 'mecan', 'gear', 'engine', 'turbine', 'helmet', 'mechanical', 'drone'],
+  },
+  {
+    category: 'abstract',
+    words: ['abstract', 'escultura', 'toroide', 'espiral', 'fractal', 'onda', 'geometric', 'sculpture', 'spiral', 'wave'],
+  },
+];
+
+export function inferLearnedModelMetadata(
+  name: string,
+  prompt = '',
+  summary = '',
+): { category: LearnedModelCategory; tags: string[] } {
+  const tokens = tokenizeForLearning(`${name} ${prompt} ${summary}`);
+  let category: LearnedModelCategory = 'prop';
+  let bestHits = 0;
+
+  for (const rule of CATEGORY_KEYWORDS) {
+    let hits = 0;
+    for (const token of tokens) {
+      if (rule.words.some((w) => token === w || token.startsWith(w))) {
+        hits += 1;
+      }
+    }
+    if (hits > bestHits) {
+      bestHits = hits;
+      category = rule.category;
+    }
+  }
+
+  const tags: string[] = [];
+  const seen = new Set<string>();
+  for (const token of tokenizeForLearning(`${name} ${prompt}`)) {
+    if (token.length < 3 || seen.has(token)) continue;
+    seen.add(token);
+    tags.push(token.slice(0, MAX_TAG_LENGTH));
+    if (tags.length >= 6) break;
+  }
+
+  return { category, tags };
+}
+
 export async function uploadLearnedModel(
   input: UploadLearnedModelInput,
 ): Promise<{ record: LearnedModelRecord; omittedDenseMesh: boolean }> {
@@ -646,6 +721,7 @@ export async function uploadLearnedModel(
   const docPath = `${LEARNED_MODELS_COLLECTION}/${modelId}`;
   try {
     await setDoc(doc(getFirestoreDb(), LEARNED_MODELS_COLLECTION, modelId), payload);
+    markLearnedModelsDirty();
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, docPath);
   }
@@ -707,6 +783,7 @@ export async function deleteLearnedModel(modelId: string): Promise<void> {
   const docPath = `${LEARNED_MODELS_COLLECTION}/${modelId}`;
   try {
     await deleteDoc(doc(getFirestoreDb(), LEARNED_MODELS_COLLECTION, modelId));
+    markLearnedModelsDirty();
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, docPath);
   }

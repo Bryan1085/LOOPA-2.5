@@ -400,6 +400,9 @@ function copyEdgeAttributes(source: MeshEdge, target: MeshEdge): void {
   if (typeof source.bevelWeight === 'number') {
     target.bevelWeight = source.bevelWeight;
   }
+  if (typeof source.influence === 'number' && source.influence > 0) {
+    target.influence = source.influence;
+  }
   if (source.isSeam) target.isSeam = true;
 }
 
@@ -573,6 +576,130 @@ export function resolveEdgeIdsForSeamSelection(
   }
 
   return result;
+}
+
+export interface ApplyEdgeInfluenceResult {
+  mesh: EditableMesh;
+  nextSelectedIds: Set<string>;
+  updatedCount: number;
+  targetEdgeIds: Set<string>;
+}
+
+/**
+ * Sets (or clears when <= 0) per-edge influence weights (0..100) on the resolved
+ * edges for the active Edit Mode selection. Modifiers with `useInfluence` enabled
+ * use these values as a 0-100% mask/weight.
+ */
+export function applyEdgeInfluence(
+  sourceMesh: EditableMesh,
+  mode: EditSelectionMode,
+  selectedIds: ReadonlySet<string>,
+  influenceAmount: number,
+): ApplyEdgeInfluenceResult {
+  const next = sourceMesh.clone();
+  const clamped = Math.round(
+    Math.max(0, Math.min(100, Number.isFinite(influenceAmount) ? influenceAmount : 0)),
+  );
+  const targetEdgeIds = resolveEdgeIdsForSeamSelection(
+    next,
+    mode,
+    selectedIds,
+    clamped > 0 ? 'mark' : 'clear',
+  );
+  let updatedCount = 0;
+
+  for (const eid of targetEdgeIds) {
+    const edge = next.getEdge(eid);
+    if (!edge) continue;
+    if (clamped > 0) {
+      edge.influence = clamped;
+      edge.bevelWeight = Number((clamped / 100).toFixed(4));
+    } else {
+      delete edge.influence;
+      delete edge.bevelWeight;
+    }
+    updatedCount++;
+  }
+
+  return {
+    mesh: next,
+    nextSelectedIds: new Set(selectedIds),
+    updatedCount,
+    targetEdgeIds,
+  };
+}
+
+export type BevelWeightScope = 'selection' | 'weighted' | 'all';
+
+export interface ApplyMeshBevelWeightResult {
+  mesh: EditableMesh;
+  updatedCount: number;
+  targetEdgeIds: Set<string>;
+}
+
+/**
+ * Sets (or clears when <= 0) per-edge bevel weights (0..100%) on a single
+ * mesh only, scoped to the active Edit Mode selection, existing weighted edges,
+ * or all edges of that mesh.
+ */
+export function applyMeshBevelWeight(
+  sourceMesh: EditableMesh,
+  weightPercent: number,
+  scope: BevelWeightScope,
+  mode: EditSelectionMode = 'edge',
+  selectedIds: ReadonlySet<string> = new Set(),
+): ApplyMeshBevelWeightResult {
+  const next = sourceMesh.clone();
+  const rawPct = Math.max(
+    0,
+    Math.min(100, Number.isFinite(weightPercent) ? weightPercent : 0),
+  );
+  const clamped = Math.round(rawPct * 100) / 100;
+
+  const targetEdgeIds = new Set<string>();
+  if (scope === 'selection') {
+    const resolved = resolveEdgeIdsForSeamSelection(
+      next,
+      mode,
+      selectedIds,
+      clamped > 0 ? 'mark' : 'clear',
+    );
+    for (const eid of resolved) {
+      targetEdgeIds.add(eid);
+    }
+  } else if (scope === 'weighted') {
+    for (const edge of next.edges) {
+      const hasInf = typeof edge.influence === 'number' && edge.influence > 0;
+      const hasWeight = typeof edge.bevelWeight === 'number' && edge.bevelWeight > 0;
+      if (hasInf || hasWeight) {
+        targetEdgeIds.add(edge.id);
+      }
+    }
+  } else {
+    for (const edge of next.edges) {
+      targetEdgeIds.add(edge.id);
+    }
+  }
+
+  let updatedCount = 0;
+  for (const eid of targetEdgeIds) {
+    const edge = next.getEdge(eid);
+    if (!edge) continue;
+    if (clamped > 0) {
+      edge.influence = Math.round(clamped);
+      edge.bevelWeight = Number((clamped / 100).toFixed(4));
+    } else {
+      delete edge.influence;
+      delete edge.bevelWeight;
+    }
+    updatedCount++;
+  }
+
+  return {
+    mesh: next,
+    updatedCount,
+    targetEdgeIds,
+  };
 }
 
 /**

@@ -237,6 +237,8 @@ export function evaluateBevelModifier(
   // Filter target edges based on limitMethod
   const bevelEdgeIds = new Set<string>();
   const edgeTargetWidth = new Map<string, number>();
+  const effectiveLimitMethod =
+    params.limitMethod === 'all' ? 'none' : params.limitMethod;
 
   for (const edge of mesh.edges) {
     const adjFaces = mesh
@@ -244,10 +246,22 @@ export function evaluateBevelModifier(
       .filter((fid) => validFaceIds.has(fid));
     if (adjFaces.length !== 2) continue;
 
-    if (params.limitMethod === 'all') {
+    if (params.useInfluence) {
+      const inf =
+        typeof edge.influence === 'number' && edge.influence > 0
+          ? edge.influence
+          : typeof edge.bevelWeight === 'number' && edge.bevelWeight > 0
+            ? edge.bevelWeight * 100
+            : 0;
+      if (inf > 1e-4) {
+        const w = Math.max(0, Math.min(1, inf / 100));
+        bevelEdgeIds.add(edge.id);
+        edgeTargetWidth.set(edge.id, params.amount * w);
+      }
+    } else if (effectiveLimitMethod === 'none') {
       bevelEdgeIds.add(edge.id);
       edgeTargetWidth.set(edge.id, params.amount);
-    } else if (params.limitMethod === 'angle') {
+    } else if (effectiveLimitMethod === 'angle') {
       const n0 = faceNormals.get(adjFaces[0])!;
       const n1 = faceNormals.get(adjFaces[1])!;
       const dot = Math.max(-1, Math.min(1, dotVec(n0, n1)));
@@ -256,30 +270,36 @@ export function evaluateBevelModifier(
         bevelEdgeIds.add(edge.id);
         edgeTargetWidth.set(edge.id, params.amount);
       }
-    } else if (params.limitMethod === 'weight') {
-      const w = typeof edge.bevelWeight === 'number' ? edge.bevelWeight : 0;
-      if (w > 1e-4) {
+    } else if (effectiveLimitMethod === 'weight') {
+      const rawW =
+        typeof edge.bevelWeight === 'number'
+          ? edge.bevelWeight
+          : typeof edge.influence === 'number'
+            ? edge.influence / 100
+            : 0;
+      const w = Math.max(0, Math.min(1, rawW));
+      if (w > 1e-6) {
         bevelEdgeIds.add(edge.id);
-        edgeTargetWidth.set(
-          edge.id,
-          params.amount * Math.max(0.05, Math.min(2, w)),
-        );
+        edgeTargetWidth.set(edge.id, params.amount * w);
       }
     }
   }
 
   if (bevelEdgeIds.size === 0) {
-    const isWeight = params.limitMethod === 'weight';
+    const isInfluence = Boolean(params.useInfluence);
+    const isWeight = effectiveLimitMethod === 'weight';
     return {
       mesh: mesh.toJSON(),
       diagnostic: {
         modifierId,
         type: 'bevel',
         status: 'warning',
-        code: isWeight ? 'no_edge_weights' : 'no_bevel_edges',
-        message: isWeight
-          ? 'Ninguna arista tiene peso de bisel (> 0). Usa Angle o All Edges para biselar esta malla.'
-          : 'Ninguna arista cumple el umbral de biselado actual.',
+        code: isInfluence || isWeight ? 'no_edge_weights' : 'no_bevel_edges',
+        message: isInfluence
+          ? 'Ninguna arista tiene Influencia (> 0). Asigna Influencia en Modo Edición → Loop Tools → Influencia.'
+          : isWeight
+            ? 'Ninguna arista de la malla seleccionada tiene Bevel Weight (> 0.0). Selecciona aristas en Modo Edición para asignar peso.'
+            : 'Ninguna arista cumple el umbral de biselado actual.',
         vertexCount: mesh.vertices.length,
         edgeCount: mesh.edges.length,
         faceCount: mesh.faces.length,
@@ -351,37 +371,16 @@ export function evaluateBevelModifier(
     origVertexNormals.set(vid, normVec([sx, sy, sz], [0, 0, 1]));
   }
 
-  // Determine which non-beveled edges at touched vertices actually border a beveled face at that vertex
-  // Map: `${vid}::${eid}` -> offset vector from origPos along that edge
-  const nonBevelEdgeSplitOffset = new Map<string, Vec3>();
-  const nonBevelEdgeHasBevelNeighbor = new Set<string>();
-
-  for (const face of mesh.faces) {
-    if (!validFaceIds.has(face.id)) continue;
-    const k = face.vertexIds.length;
-    for (let i = 0; i < k; i++) {
-      const vid = face.vertexIds[i];
-      if (!touchedVertices.has(vid)) continue;
-      const prevId = face.vertexIds[(i - 1 + k) % k];
-      const nextId = face.vertexIds[(i + 1) % k];
-      const eInId = mesh.findEdgeId(prevId, vid);
-      const eOutId = mesh.findEdgeId(vid, nextId);
-      const inBev = Boolean(eInId && bevelEdgeIds.has(eInId));
-      const outBev = Boolean(eOutId && bevelEdgeIds.has(eOutId));
-      if (inBev && !outBev && eOutId) {
-        nonBevelEdgeHasBevelNeighbor.add(`${vid}::${eOutId}`);
-      } else if (!inBev && outBev && eInId) {
-        nonBevelEdgeHasBevelNeighbor.add(`${vid}::${eInId}`);
-      }
-    }
-  }
-
-  // Compute exact corner offsets Δp (relative to origPos) for every (vid, fid) and every split (vid, nonBevelEdge)
+  // Compute exact corner offsets Δp (relative to origPos) for every (vid, fid)
+  // and per-(vid, nonBevelEdge, faceId) slide splits along non-beveled edges.
   const cornerDeltaMap = new Map<string, Vec3>(); // `${vid}::${fid}` -> Δp
-  const nonBevelSplitAccum = new Map<
-    string,
-    { sumDist: number; count: number; dir: Vec3; edgeLen: number }
-  >();
+  interface NonBevelSplitRequest {
+    faceId: string;
+    dist: number;
+    dir: Vec3;
+    edgeLen: number;
+  }
+  const nonBevelSplitRequests = new Map<string, NonBevelSplitRequest[]>(); // `${vid}::${eid}` -> requests
 
   for (const face of mesh.faces) {
     if (!validFaceIds.has(face.id)) continue;
@@ -442,38 +441,69 @@ export function evaluateBevelModifier(
         cornerDeltaMap.set(`${vid}::${face.id}`, delta);
       } else if (wIn > 0 && !wOut && eOutId) {
         const sinA = lenVec(crossVec(dPrev, dNext));
-        const slideDist = wIn / Math.max(0.25, sinA);
+        const slideDist = Math.min(wIn / Math.max(0.25, sinA), lenNext * 0.85);
         const key = `${vid}::${eOutId}`;
-        const acc = nonBevelSplitAccum.get(key) ?? {
-          sumDist: 0,
-          count: 0,
-          dir: dNext,
-          edgeLen: lenNext,
-        };
-        acc.sumDist += slideDist;
-        acc.count += 1;
-        nonBevelSplitAccum.set(key, acc);
+        const list = nonBevelSplitRequests.get(key) ?? [];
+        list.push({ faceId: face.id, dist: slideDist, dir: dNext, edgeLen: lenNext });
+        nonBevelSplitRequests.set(key, list);
       } else if (!wIn && wOut > 0 && eInId) {
         const sinA = lenVec(crossVec(dPrev, dNext));
-        const slideDist = wOut / Math.max(0.25, sinA);
+        const slideDist = Math.min(wOut / Math.max(0.25, sinA), lenPrev * 0.85);
         const key = `${vid}::${eInId}`;
-        const acc = nonBevelSplitAccum.get(key) ?? {
-          sumDist: 0,
-          count: 0,
-          dir: dPrev,
-          edgeLen: lenPrev,
-        };
-        acc.sumDist += slideDist;
-        acc.count += 1;
-        nonBevelSplitAccum.set(key, acc);
+        const list = nonBevelSplitRequests.get(key) ?? [];
+        list.push({ faceId: face.id, dist: slideDist, dir: dPrev, edgeLen: lenPrev });
+        nonBevelSplitRequests.set(key, list);
       }
     }
   }
 
-  for (const [key, acc] of nonBevelSplitAccum.entries()) {
-    const avgDist = acc.sumDist / Math.max(1, acc.count);
-    const cappedDist = Math.min(avgDist, acc.edgeLen * 0.85);
-    nonBevelEdgeSplitOffset.set(key, scaleVec(acc.dir, cappedDist));
+  interface NonBevelSlotSpec {
+    vid: string;
+    eid: string;
+    dist: number;
+    delta: Vec3;
+    faceIds: string[];
+    vertexId?: string;
+  }
+  const nonBevelEdgeSlots = new Map<string, NonBevelSlotSpec[]>(); // `${vid}::${eid}` -> sorted ascending by dist
+  const nonBevelFaceDeltaMap = new Map<string, Vec3>(); // `${vid}::${eid}::${fid}` -> Δp
+  const nonBevelMaxDistByEndpoint = new Map<string, number>(); // `${vid}::${eid}` -> max dist
+
+  for (const [key, requests] of nonBevelSplitRequests.entries()) {
+    const sepIdx = key.indexOf('::');
+    const vid = key.slice(0, sepIdx);
+    const eid = key.slice(sepIdx + 2);
+    const sorted = [...requests].sort((a, b) => a.dist - b.dist);
+    const slots: NonBevelSlotSpec[] = [];
+
+    for (const req of sorted) {
+      const existing = slots.find((s) => Math.abs(s.dist - req.dist) <= 1e-5);
+      if (existing) {
+        const total = existing.faceIds.length + 1;
+        existing.dist = (existing.dist * existing.faceIds.length + req.dist) / total;
+        existing.delta = scaleVec(req.dir, existing.dist);
+        existing.faceIds.push(req.faceId);
+      } else {
+        slots.push({
+          vid,
+          eid,
+          dist: req.dist,
+          delta: scaleVec(req.dir, req.dist),
+          faceIds: [req.faceId],
+        });
+      }
+    }
+
+    slots.sort((a, b) => a.dist - b.dist);
+    nonBevelEdgeSlots.set(key, slots);
+    let maxD = 0;
+    for (const slot of slots) {
+      if (slot.dist > maxD) maxD = slot.dist;
+      for (const fid of slot.faceIds) {
+        nonBevelFaceDeltaMap.set(`${vid}::${eid}::${fid}`, slot.delta);
+      }
+    }
+    nonBevelMaxDistByEndpoint.set(key, maxD);
   }
 
   // Helper to query the delta offset of vertex vid as seen at corner i of face
@@ -494,10 +524,10 @@ export function evaluateBevelModifier(
     const outBev = Boolean(eOutId && bevelEdgeIds.has(eOutId));
 
     if (inBev && !outBev && eOutId) {
-      return nonBevelEdgeSplitOffset.get(`${vid}::${eOutId}`) ?? [0, 0, 0];
+      return nonBevelFaceDeltaMap.get(`${vid}::${eOutId}::${face.id}`) ?? [0, 0, 0];
     }
     if (!inBev && outBev && eInId) {
-      return nonBevelEdgeSplitOffset.get(`${vid}::${eInId}`) ?? [0, 0, 0];
+      return nonBevelFaceDeltaMap.get(`${vid}::${eInId}::${face.id}`) ?? [0, 0, 0];
     }
     return [0, 0, 0];
   };
@@ -535,14 +565,14 @@ export function evaluateBevelModifier(
     // Also clamp non-beveled shared edges against opposing splits at both ends
     for (const edge of mesh.edges) {
       if (bevelEdgeIds.has(edge.id)) continue;
-      const d0 = nonBevelEdgeSplitOffset.get(`${edge.v0}::${edge.id}`);
-      const d1 = nonBevelEdgeSplitOffset.get(`${edge.v1}::${edge.id}`);
-      if (!d0 && !d1) continue;
+      const d0 = nonBevelMaxDistByEndpoint.get(`${edge.v0}::${edge.id}`) ?? 0;
+      const d1 = nonBevelMaxDistByEndpoint.get(`${edge.v1}::${edge.id}`) ?? 0;
+      if (d0 <= 0 && d1 <= 0) continue;
       const p0 = mesh.getVertex(edge.v0)!.position;
       const p1 = mesh.getVertex(edge.v1)!.position;
       const edgeLen = lenVec(subVec(p1, p0));
       if (edgeLen < 1e-6) continue;
-      const totalSlide = (d0 ? lenVec(d0) : 0) + (d1 ? lenVec(d1) : 0);
+      const totalSlide = d0 + d1;
       const safeSpan = edgeLen * 0.92;
       if (totalSlide > safeSpan && totalSlide > 1e-6) {
         globalClampScale = Math.min(globalClampScale, safeSpan / totalSlide);
@@ -552,7 +582,8 @@ export function evaluateBevelModifier(
 
   // Instantiate actual corner & split vertices in the mesh
   const cornerVertexMap = new Map<string, string>(); // `${vid}::${fid}` -> vertex id
-  const nonBevelEdgeSplitMap = new Map<string, string>(); // `${vid}::${eid}` -> vertex id
+  const nonBevelFaceVertexMap = new Map<string, string>(); // `${vid}::${eid}::${fid}` -> vertex id
+  const createdOrTouchedVertices = new Set<string>(touchedVertices);
 
   for (const [key, delta] of cornerDeltaMap.entries()) {
     const sepIdx = key.indexOf('::');
@@ -562,17 +593,21 @@ export function evaluateBevelModifier(
     const nv = mesh.addVertex(pos[0], pos[1], pos[2]);
     if (orig.uv) nv.uv = [orig.uv[0], orig.uv[1]];
     cornerVertexMap.set(key, nv.id);
+    createdOrTouchedVertices.add(nv.id);
   }
 
-  for (const [key, delta] of nonBevelEdgeSplitOffset.entries()) {
-    if (!nonBevelEdgeHasBevelNeighbor.has(key)) continue;
-    const sepIdx = key.indexOf('::');
-    const vid = key.slice(0, sepIdx);
-    const orig = mesh.getVertex(vid)!;
-    const pos = addVec(orig.position, scaleVec(delta, globalClampScale));
-    const nv = mesh.addVertex(pos[0], pos[1], pos[2]);
-    if (orig.uv) nv.uv = [orig.uv[0], orig.uv[1]];
-    nonBevelEdgeSplitMap.set(key, nv.id);
+  for (const slots of nonBevelEdgeSlots.values()) {
+    for (const slot of slots) {
+      const orig = mesh.getVertex(slot.vid)!;
+      const pos = addVec(orig.position, scaleVec(slot.delta, globalClampScale));
+      const nv = mesh.addVertex(pos[0], pos[1], pos[2]);
+      if (orig.uv) nv.uv = [orig.uv[0], orig.uv[1]];
+      slot.vertexId = nv.id;
+      createdOrTouchedVertices.add(nv.id);
+      for (const fid of slot.faceIds) {
+        nonBevelFaceVertexMap.set(`${slot.vid}::${slot.eid}::${fid}`, nv.id);
+      }
+    }
   }
 
   // Replace corner indices inside every face touching touchedVertices
@@ -609,53 +644,62 @@ export function evaluateBevelModifier(
         const cv = cornerVertexMap.get(`${vid}::${face.id}`);
         newVerts.push(cv ?? vid);
       } else if (inBev && !outBev && eOutId) {
-        const sv = nonBevelEdgeSplitMap.get(`${vid}::${eOutId}`);
+        const sv = nonBevelFaceVertexMap.get(`${vid}::${eOutId}::${face.id}`);
+        const slots = nonBevelEdgeSlots.get(`${vid}::${eOutId}`);
         if (sv) {
           cornerVertexMap.set(`${vid}::${face.id}`, sv);
-          newVerts.push(sv);
+          if (slots && slots.length === 2 && sv === slots[0].vertexId && slots[1].vertexId) {
+            const sFar = slots[1].vertexId;
+            newVerts.push(sv, sFar);
+            const links = vertexFanLinks.get(vid) ?? [];
+            links.push([sv, sFar]);
+            vertexFanLinks.set(vid, links);
+          } else {
+            newVerts.push(sv);
+          }
         } else {
           cornerVertexMap.set(`${vid}::${face.id}`, vid);
           newVerts.push(vid);
         }
       } else if (!inBev && outBev && eInId) {
-        const sv = nonBevelEdgeSplitMap.get(`${vid}::${eInId}`);
+        const sv = nonBevelFaceVertexMap.get(`${vid}::${eInId}::${face.id}`);
+        const slots = nonBevelEdgeSlots.get(`${vid}::${eInId}`);
         if (sv) {
           cornerVertexMap.set(`${vid}::${face.id}`, sv);
-          newVerts.push(sv);
+          if (slots && slots.length === 2 && sv === slots[0].vertexId && slots[1].vertexId) {
+            const sFar = slots[1].vertexId;
+            newVerts.push(sFar, sv);
+            const links = vertexFanLinks.get(vid) ?? [];
+            links.push([sFar, sv]);
+            vertexFanLinks.set(vid, links);
+          } else {
+            newVerts.push(sv);
+          }
         } else {
           cornerVertexMap.set(`${vid}::${face.id}`, vid);
           newVerts.push(vid);
         }
       } else {
-        const sIn = eInId ? nonBevelEdgeSplitMap.get(`${vid}::${eInId}`) : undefined;
-        const sOut = eOutId
-          ? nonBevelEdgeSplitMap.get(`${vid}::${eOutId}`)
-          : undefined;
+        const slotsIn = eInId ? nonBevelEdgeSlots.get(`${vid}::${eInId}`) : undefined;
+        const slotsOut = eOutId ? nonBevelEdgeSlots.get(`${vid}::${eOutId}`) : undefined;
+        const sIn = slotsIn && slotsIn.length > 0 ? slotsIn[slotsIn.length - 1].vertexId : undefined;
+        const sOut = slotsOut && slotsOut.length > 0 ? slotsOut[slotsOut.length - 1].vertexId : undefined;
 
         if (sIn && sOut && sIn !== sOut) {
           newVerts.push(sIn, sOut);
-          let links = vertexFanLinks.get(vid);
-          if (!links) {
-            links = [];
-            vertexFanLinks.set(vid, links);
-          }
+          const links = vertexFanLinks.get(vid) ?? [];
           links.push([sIn, sOut]);
+          vertexFanLinks.set(vid, links);
         } else if (sIn) {
           newVerts.push(sIn, vid);
-          let links = vertexFanLinks.get(vid);
-          if (!links) {
-            links = [];
-            vertexFanLinks.set(vid, links);
-          }
+          const links = vertexFanLinks.get(vid) ?? [];
           links.push([sIn, vid]);
+          vertexFanLinks.set(vid, links);
         } else if (sOut) {
           newVerts.push(vid, sOut);
-          let links = vertexFanLinks.get(vid);
-          if (!links) {
-            links = [];
-            vertexFanLinks.set(vid, links);
-          }
+          const links = vertexFanLinks.get(vid) ?? [];
           links.push([vid, sOut]);
+          vertexFanLinks.set(vid, links);
         } else {
           newVerts.push(vid);
         }
@@ -679,7 +723,7 @@ export function evaluateBevelModifier(
   }
 
   // Build bevel strips along each beveled edge, caching cross-rails by canonical endpoint pair
-  // so 2-edge vertices (e.g., cylinder rim, L-bevel) share identical midpoint vertices cleanly!
+  // so 2-edge vertices share identical midpoint vertices cleanly.
   const segments = params.segments;
   const profile = params.profile;
   const bevelFaceSpecs: string[][] = [];
@@ -709,8 +753,21 @@ export function evaluateBevelModifier(
     for (let s = 1; s < segments; s++) {
       const t = s / segments;
       const pos = evalProfilePoint(pA, pB, pOrig, t, profile);
-      const nv = mesh.addVertex(pos[0], pos[1], pos[2]);
-      rail.push(nv.id);
+      const fanHasVid = (vertexFanLinks.get(vid) ?? []).some(
+        ([a, b]) => a === vid || b === vid,
+      );
+      if (
+        fanHasVid &&
+        !rail.includes(vid) &&
+        lenVec(subVec(pos, pOrig)) <= 1e-5
+      ) {
+        createdOrTouchedVertices.add(vid);
+        rail.push(vid);
+      } else {
+        const nv = mesh.addVertex(pos[0], pos[1], pos[2]);
+        createdOrTouchedVertices.add(nv.id);
+        rail.push(nv.id);
+      }
     }
     rail.push(endFinish);
     sharedCrossRailCache.set(cacheKey, rail);
@@ -753,7 +810,6 @@ export function evaluateBevelModifier(
         bevelFaceSpecs.push([railsU[s], railsV[s], railsV[s + 1], railsU[s + 1]]);
       }
     } else {
-      // Degenerate single-point end fallback
       const a0 = railsU[0];
       const a1 = railsU[railsU.length - 1];
       const b0 = railsV[0];
@@ -762,20 +818,14 @@ export function evaluateBevelModifier(
     }
 
     if (uF !== uB) {
-      let arr = vertexCornerChains.get(edge.v0);
-      if (!arr) {
-        arr = [];
-        vertexCornerChains.set(edge.v0, arr);
-      }
+      const arr = vertexCornerChains.get(edge.v0) ?? [];
       arr.push([...railsU].reverse());
+      vertexCornerChains.set(edge.v0, arr);
     }
     if (vF !== vB) {
-      let arr = vertexCornerChains.get(edge.v1);
-      if (!arr) {
-        arr = [];
-        vertexCornerChains.set(edge.v1, arr);
-      }
+      const arr = vertexCornerChains.get(edge.v1) ?? [];
       arr.push([...railsV]);
+      vertexCornerChains.set(edge.v1, arr);
     }
   }
 
@@ -818,13 +868,68 @@ export function evaluateBevelModifier(
     return spliced;
   };
 
-  // Recursive quad-grid peeling corner builder for k-way corners (k >= 3) with equal segment chains
+  // Track directed half-edges already emitted by bevel strips so corner patches always match winding topologically
+  const bevelHalfEdges = new Set<string>();
+  for (const verts of bevelFaceSpecs) {
+    for (let i = 0; i < verts.length; i++) {
+      bevelHalfEdges.add(`${verts[i]}->${verts[(i + 1) % verts.length]}`);
+    }
+  }
+
+  // Also splice any single-chain faces BEFORE building remaining corner patches
+  const singleChainToPatch: Array<[string, string[][]]> = [];
+  const multiChainEntries: Array<[string, string[][]]> = [];
+  for (const entry of vertexCornerChains.entries()) {
+    const [vid, rawChains] = entry;
+    const fanLinks = vertexFanLinks.get(vid) ?? [];
+    if (rawChains.length === 1 && fanLinks.length <= 1) {
+      const chain = rawChains[0];
+      const spliced = spliceChainIntoAdjacentFace(chain);
+      if (spliced || chain.length <= 2) {
+        continue;
+      }
+    }
+    if (rawChains.length === 1) {
+      singleChainToPatch.push(entry);
+    } else {
+      multiChainEntries.push(entry);
+    }
+  }
+
+  const emittedHalfEdges = new Set<string>(bevelHalfEdges);
+  for (const entry of faceReplacements.values()) {
+    const verts = entry.verts;
+    for (let i = 0; i < verts.length; i++) {
+      emittedHalfEdges.add(`${verts[i]}->${verts[(i + 1) % verts.length]}`);
+    }
+  }
+
+  const orientPolygonAgainstEmitted = (
+    poly: string[],
+    fallbackNormal: Vec3,
+  ): string[] => {
+    let sameDir = 0;
+    let oppDir = 0;
+    const n = poly.length;
+    for (let i = 0; i < n; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % n];
+      if (emittedHalfEdges.has(`${a}->${b}`)) sameDir++;
+      if (emittedHalfEdges.has(`${b}->${a}`)) oppDir++;
+    }
+    if (sameDir > oppDir) return [...poly].reverse();
+    if (oppDir > sameDir) return poly;
+    const pn = computePolygonNewellNormal(mesh, poly);
+    return dotVec(pn, fallbackNormal) < 0 ? [...poly].reverse() : poly;
+  };
+
+  // Recursive quad-grid peeling corner builder for k-way corners (k >= 3) with equal segment chains.
+  // Precondition: chains[i][0] -> ... -> chains[i][segLen] runs strictly OPPOSITE to bevel strip half-edges.
   const cornerFaceSpecs: string[][] = [];
 
   const emitUniformCornerPatch = (
     chains: string[][],
     pOrig: Vec3,
-    outwardHint: Vec3,
   ) => {
     const k = chains.length;
     const segLen = chains[0].length - 1;
@@ -832,15 +937,11 @@ export function evaluateBevelModifier(
 
     // Base case S = 1: single k-gon
     if (segLen === 1) {
-      const poly = chains.map((c) => c[0]);
-      const pn = computePolygonNewellNormal(mesh, poly);
-      cornerFaceSpecs.push(
-        dotVec(pn, outwardHint) < 0 ? [...poly].reverse() : poly,
-      );
+      cornerFaceSpecs.push(chains.map((c) => c[0]));
       return;
     }
 
-    // Base case S = 2: 1 domed center vertex + k quads (all quads!)
+    // Base case S = 2: 1 domed center vertex + k quads (strictly consistent winding)
     if (segLen === 2) {
       const mids = chains.map((c) => mesh.getVertex(c[1])!.position);
       const midCentroid: Vec3 = [
@@ -848,7 +949,6 @@ export function evaluateBevelModifier(
         mids.reduce((s, p) => s + p[1], 0) / k,
         mids.reduce((s, p) => s + p[2], 0) / k,
       ];
-      // Spherical bulge matching profile [0.05..1.0]
       let centerPos: Vec3;
       if (profile <= 0.25) {
         const alpha = (profile - 0.25) / 0.25;
@@ -857,21 +957,16 @@ export function evaluateBevelModifier(
           scaleVec(subVec(pOrig, midCentroid), Math.max(-0.5, alpha * 0.35)),
         );
       } else {
-        const bulgeT = Math.min(
-          0.92,
-          ((profile - 0.25) / 0.75) * 0.65,
-        );
+        const bulgeT = Math.min(0.92, ((profile - 0.25) / 0.75) * 0.65);
         centerPos = lerpVec(midCentroid, pOrig, bulgeT);
       }
       const centerV = mesh.addVertex(centerPos[0], centerPos[1], centerPos[2]);
+      createdOrTouchedVertices.add(centerV.id);
 
       for (let i = 0; i < k; i++) {
         const prevChain = chains[(i - 1 + k) % k];
         const currChain = chains[i];
-        let quad = [prevChain[1], currChain[0], currChain[1], centerV.id];
-        const qn = computePolygonNewellNormal(mesh, quad);
-        if (dotVec(qn, outwardHint) < 0) quad = [...quad].reverse();
-        cornerFaceSpecs.push(quad);
+        cornerFaceSpecs.push([prevChain[1], currChain[0], currChain[1], centerV.id]);
       }
       return;
     }
@@ -887,14 +982,15 @@ export function evaluateBevelModifier(
       const pNext = mesh.getVertex(currChain[1])!.position;
       const pCorner = mesh.getVertex(currChain[0])!.position;
       const chordMid = lerpVec(pPrev, pNext, 0.5);
-      // Smooth inward position gently arched toward pOrig/pCorner according to profile
       const basePos = lerpVec(chordMid, pCorner, 0.2);
       const bulge =
         profile > 0.25
           ? Math.min(0.45, ((profile - 0.25) / 0.75) * 0.35)
           : 0;
       const qPos = lerpVec(basePos, pOrig, bulge);
-      innerCorners.push(mesh.addVertex(qPos[0], qPos[1], qPos[2]).id);
+      const nv = mesh.addVertex(qPos[0], qPos[1], qPos[2]);
+      createdOrTouchedVertices.add(nv.id);
+      innerCorners.push(nv.id);
     }
 
     const innerChains: string[][] = [];
@@ -910,7 +1006,9 @@ export function evaluateBevelModifier(
           const pOuter = mesh.getVertex(chains[i][j + 1])!.position;
           const lin = lerpVec(pQ0, pQ1, t);
           const pos = lerpVec(lin, pOuter, 0.15);
-          innerSide.push(mesh.addVertex(pos[0], pos[1], pos[2]).id);
+          const nv = mesh.addVertex(pos[0], pos[1], pos[2]);
+          createdOrTouchedVertices.add(nv.id);
+          innerSide.push(nv.id);
         }
       }
       innerSide.push(qEnd);
@@ -921,34 +1019,92 @@ export function evaluateBevelModifier(
     for (let i = 0; i < k; i++) {
       const prevChain = chains[(i - 1 + k) % k];
       const currChain = chains[i];
-      let quad = [
+      cornerFaceSpecs.push([
         prevChain[segLen - 1],
         currChain[0],
         currChain[1],
         innerCorners[i],
-      ];
-      const qn = computePolygonNewellNormal(mesh, quad);
-      if (dotVec(qn, outwardHint) < 0) quad = [...quad].reverse();
-      cornerFaceSpecs.push(quad);
+      ]);
     }
 
-    // Emit k * innerStep side quads
+    // Emit k * innerStep side quads (strictly paired with corner quads and inner chains)
     for (let i = 0; i < k; i++) {
       const outer = chains[i];
       const inner = innerChains[i];
       for (let j = 0; j < innerStep; j++) {
-        let quad = [outer[j + 1], outer[j + 2], inner[j + 1], inner[j]];
-        const qn = computePolygonNewellNormal(mesh, quad);
-        if (dotVec(qn, outwardHint) < 0) quad = [...quad].reverse();
-        cornerFaceSpecs.push(quad);
+        cornerFaceSpecs.push([outer[j + 1], outer[j + 2], inner[j + 1], inner[j]]);
       }
     }
 
-    emitUniformCornerPatch(innerChains, pOrig, outwardHint);
+    emitUniformCornerPatch(innerChains, pOrig);
   };
 
-  // Assemble corner caps / end-splices around every reached vertex
-  for (const [vid, rawChains] of vertexCornerChains.entries()) {
+  // Single-chain multi-fan caps (1 beveled edge ending at valence >= 4 vertex)
+  for (const [vid, rawChains] of singleChainToPatch) {
+    const chain = rawChains[0];
+    if (chain.includes(vid)) {
+      continue;
+    }
+    const fanLinks = vertexFanLinks.get(vid) ?? [];
+    const endA = chain[0];
+    const endB = chain[chain.length - 1];
+
+    const fullArcs: string[][] = [chain, ...fanLinks.map(([a, b]) => [b, a])];
+    const unused = new Set<number>(fullArcs.map((_, idx) => idx));
+    unused.delete(0);
+    const loop: string[] = [...chain];
+    let curr = endB;
+    while (curr !== endA && unused.size > 0) {
+      let foundIdx = -1;
+      let rev = false;
+      for (const idx of unused) {
+        const arc = fullArcs[idx];
+        if (arc[0] === curr) {
+          foundIdx = idx;
+          rev = false;
+          break;
+        }
+        if (arc[arc.length - 1] === curr) {
+          foundIdx = idx;
+          rev = true;
+          break;
+        }
+      }
+      if (foundIdx === -1) break;
+      unused.delete(foundIdx);
+      const seg = rev ? [...fullArcs[foundIdx]].reverse() : fullArcs[foundIdx];
+      for (let i = 1; i < seg.length; i++) loop.push(seg[i]);
+      curr = loop[loop.length - 1];
+    }
+    if (loop.length >= 2 && loop[loop.length - 1] === loop[0]) loop.pop();
+
+    if (loop.length >= 3 && new Set(loop).size >= 3) {
+      if (
+        segments === 1 &&
+        loop.length === 3 &&
+        computePolygonRawArea2(mesh, loop) <= 1e-10
+      ) {
+        // Splice collinear apex vid directly into the adjacent bevel quad edge (endA, endB)
+        for (let fIdx = 0; fIdx < bevelFaceSpecs.length; fIdx++) {
+          const bf = bevelFaceSpecs[fIdx];
+          for (let i = 0; i < bf.length; i++) {
+            const a = bf[i];
+            const b = bf[(i + 1) % bf.length];
+            if ((a === endA && b === endB) || (a === endB && b === endA)) {
+              bevelFaceSpecs[fIdx] = [...bf.slice(0, i + 1), vid, ...bf.slice(i + 1)];
+              break;
+            }
+          }
+        }
+      } else {
+        const origN = origVertexNormals.get(vid) ?? [0, 0, 1];
+        cornerFaceSpecs.push(orientPolygonAgainstEmitted(loop, origN));
+      }
+    }
+  }
+
+  // Multi-chain corner patches (>= 2 beveled edges meeting at vid)
+  for (const [vid, rawChains] of multiChainEntries) {
     const fanLinks = vertexFanLinks.get(vid) ?? [];
 
     // Deduplicate identical undirected endpoint chains when 2 beveled strips meet along 1 seam
@@ -962,60 +1118,8 @@ export function evaluateBevelModifier(
         rawChains[1][rawChains[1].length - 1],
       );
       if (k0 === k1) {
-        // Two bevel strips share this single seam edge cleanly; no corner cap needed
         continue;
       }
-    }
-
-    if (rawChains.length === 1) {
-      const chain = rawChains[0];
-      const endA = chain[0];
-      const endB = chain[chain.length - 1];
-
-      if (fanLinks.length <= 1) {
-        const spliced = spliceChainIntoAdjacentFace(chain);
-        if (spliced || chain.length <= 2) {
-          continue;
-        }
-      }
-
-      // Open vertex fan across >= 2 bridging faces: build closed perimeter polygon/fan
-      const fullArcs: string[][] = [chain, ...fanLinks.map(([a, b]) => [b, a])];
-      const unused = new Set<number>(fullArcs.map((_, idx) => idx));
-      unused.delete(0);
-      const loop: string[] = [...chain];
-      let curr = endB;
-      while (curr !== endA && unused.size > 0) {
-        let foundIdx = -1;
-        let rev = false;
-        for (const idx of unused) {
-          const arc = fullArcs[idx];
-          if (arc[0] === curr) {
-            foundIdx = idx;
-            rev = false;
-            break;
-          }
-          if (arc[arc.length - 1] === curr) {
-            foundIdx = idx;
-            rev = true;
-            break;
-          }
-        }
-        if (foundIdx === -1) break;
-        unused.delete(foundIdx);
-        const seg = rev ? [...fullArcs[foundIdx]].reverse() : fullArcs[foundIdx];
-        for (let i = 1; i < seg.length; i++) loop.push(seg[i]);
-        curr = loop[loop.length - 1];
-      }
-      if (loop.length >= 2 && loop[loop.length - 1] === loop[0]) loop.pop();
-
-      if (loop.length >= 3 && new Set(loop).size >= 3) {
-        const origN = origVertexNormals.get(vid) ?? [0, 0, 1];
-        const polyN = computePolygonNewellNormal(mesh, loop);
-        const oriented = dotVec(polyN, origN) < 0 ? [...loop].reverse() : loop;
-        cornerFaceSpecs.push(oriented);
-      }
-      continue;
     }
 
     // Order rawChains + any fanLinks into a closed perimeter loop around vid
@@ -1075,57 +1179,119 @@ export function evaluateBevelModifier(
     const origN = origVertexNormals.get(vid) ?? [0, 0, 1];
     const pOrig = mesh.getVertex(vid)!.position;
 
-    // Check if all arcs are beveled chains of uniform length >= 3 chains (e.g. cube/octahedron/pole corner)
+    // 1. Uniform k >= 3 chains (e.g. 3+ converging weighted edges, uniform or mixed weights)
     const isUniformMultiCorner =
       orderedChains.length >= 3 &&
       orderedChains.every((c) => c.length === segments + 1);
 
     if (isUniformMultiCorner) {
-      // Orient chains consistently around origN
-      const cornerVerts = orderedChains.map((c) => c[0]);
-      const loopN = computePolygonNewellNormal(mesh, cornerVerts);
-      const alignedChains =
-        dotVec(loopN, origN) < 0
-          ? orderedChains.map((c) => [...c].reverse()).reverse()
-          : orderedChains;
-      emitUniformCornerPatch(alignedChains, pOrig, origN);
-    } else {
-      const orderedPerimeter: string[] = [];
+      // Orient chains so they oppose the emitted bevel strip half-edges
+      let sameDir = 0;
+      let oppDir = 0;
       for (const ch of orderedChains) {
         for (let i = 0; i < ch.length - 1; i++) {
-          orderedPerimeter.push(ch[i]);
+          if (emittedHalfEdges.has(`${ch[i]}->${ch[i + 1]}`)) sameDir++;
+          if (emittedHalfEdges.has(`${ch[i + 1]}->${ch[i]}`)) oppDir++;
         }
       }
-      if (orderedPerimeter.length >= 3 && new Set(orderedPerimeter).size >= 3) {
-        const polyN = computePolygonNewellNormal(mesh, orderedPerimeter);
-        const oriented =
-          dotVec(polyN, origN) < 0
-            ? [...orderedPerimeter].reverse()
-            : orderedPerimeter;
+      const alignedChains =
+        sameDir > oppDir ||
+        (sameDir === oppDir &&
+          dotVec(computePolygonNewellNormal(mesh, orderedChains.map((c) => c[0])), origN) < 0)
+          ? orderedChains.map((c) => [...c].reverse()).reverse()
+          : orderedChains;
+      emitUniformCornerPatch(alignedChains, pOrig);
+      continue;
+    }
 
-        if (segments > 1 && oriented.length >= 5) {
-          const loopCenter = mesh.computeCentroid(oriented) ?? pOrig;
-          const centerPos = lerpVec(
-            loopCenter,
-            pOrig,
-            Math.max(0, Math.min(0.8, ((profile - 0.25) / 0.75) * 0.65)),
-          );
-          const centerV = mesh.addVertex(
-            centerPos[0],
-            centerPos[1],
-            centerPos[2],
-          );
-          const m = oriented.length;
-          for (let i = 0; i < m; i++) {
-            cornerFaceSpecs.push([
-              oriented[i],
-              oriented[(i + 1) % m],
-              centerV.id,
-            ]);
+    // 2. Two unequal-weight adjacent bevel chains meeting at a shared corner vertex & bridged by 1 fanLink
+    if (
+      rawChains.length === 2 &&
+      fanLinks.length === 1 &&
+      rawChains[0].length === segments + 1 &&
+      rawChains[1].length === segments + 1
+    ) {
+      const c0Ends = new Set([rawChains[0][0], rawChains[0][segments]]);
+      const sharedEnd = c0Ends.has(rawChains[1][0])
+        ? rawChains[1][0]
+        : c0Ends.has(rawChains[1][segments])
+          ? rawChains[1][segments]
+          : null;
+      if (sharedEnd) {
+        const chainA =
+          rawChains[0][0] === sharedEnd ? [...rawChains[0]] : [...rawChains[0]].reverse();
+        const chainB =
+          rawChains[1][0] === sharedEnd ? [...rawChains[1]] : [...rawChains[1]].reverse();
+        // Orient chainA vs chainB so apex triangle [sharedEnd, chainA[1], chainB[1]] opposes bevel half-edges
+        const reverseWedge = emittedHalfEdges.has(`${sharedEnd}->${chainA[1]}`);
+        if (reverseWedge) {
+          cornerFaceSpecs.push([sharedEnd, chainB[1], chainA[1]]);
+          for (let s = 1; s < segments; s++) {
+            cornerFaceSpecs.push([chainA[s], chainB[s], chainB[s + 1], chainA[s + 1]]);
           }
         } else {
-          cornerFaceSpecs.push(oriented);
+          cornerFaceSpecs.push([sharedEnd, chainA[1], chainB[1]]);
+          for (let s = 1; s < segments; s++) {
+            cornerFaceSpecs.push([chainA[s], chainA[s + 1], chainB[s + 1], chainB[s]]);
+          }
         }
+        continue;
+      }
+    }
+
+    // 3. Two opposite bevel chains across a valence-4 vertex bridged by 2 fanLinks
+    if (
+      rawChains.length === 2 &&
+      fanLinks.length === 2 &&
+      orderedChains.length === 4
+    ) {
+      const bevelChains = orderedChains.filter((c) => c.length === segments + 1);
+      if (bevelChains.length === 2) {
+        const cA = bevelChains[0];
+        const cB = [...bevelChains[1]].reverse();
+        const reverseBridge = emittedHalfEdges.has(`${cA[0]}->${cA[1]}`);
+        for (let s = 0; s < segments; s++) {
+          const quad = reverseBridge
+            ? [cA[s], cB[s], cB[s + 1], cA[s + 1]]
+            : [cA[s], cA[s + 1], cB[s + 1], cB[s]];
+          cornerFaceSpecs.push(quad);
+        }
+        continue;
+      }
+    }
+
+    // 4. General polygon fallback
+    const orderedPerimeter: string[] = [];
+    for (const ch of orderedChains) {
+      for (let i = 0; i < ch.length - 1; i++) {
+        orderedPerimeter.push(ch[i]);
+      }
+    }
+    if (orderedPerimeter.length >= 3 && new Set(orderedPerimeter).size >= 3) {
+      const oriented = orientPolygonAgainstEmitted(orderedPerimeter, origN);
+      if (segments > 1 && oriented.length >= 5) {
+        const loopCenter = mesh.computeCentroid(oriented) ?? pOrig;
+        const centerPos = lerpVec(
+          loopCenter,
+          pOrig,
+          Math.max(0, Math.min(0.8, ((profile - 0.25) / 0.75) * 0.65)),
+        );
+        const centerV = mesh.addVertex(
+          centerPos[0],
+          centerPos[1],
+          centerPos[2],
+        );
+        createdOrTouchedVertices.add(centerV.id);
+        const m = oriented.length;
+        for (let i = 0; i < m; i++) {
+          cornerFaceSpecs.push([
+            oriented[i],
+            oriented[(i + 1) % m],
+            centerV.id,
+          ]);
+        }
+      } else {
+        cornerFaceSpecs.push(oriented);
       }
     }
   }
@@ -1179,21 +1345,19 @@ export function evaluateBevelModifier(
   if (deadOldEdges.size > 0) {
     mesh.deleteEdges(deadOldEdges);
   }
-  mesh.pruneOrphanVertices(touchedVertices);
+  mesh.pruneOrphanVertices(createdOrTouchedVertices);
   mesh.clearCustomNormals();
   mesh.rebuildIndices();
 
   // Optional Harden Normals: keep surviving planar faces flat and blend bevel strip boundary normals
   if (params.hardenNormals) {
+    const origVertIds = new Set(sourceSerialized.vertices.map((sv) => sv.id));
     for (const face of mesh.faces) {
       const hardN = hardFaceNormals.get(face.id);
       if (hardN) {
         face.normals = face.vertexIds.map(() => [hardN[0], hardN[1], hardN[2]]);
       } else if (!faceReplacements.has(face.id)) {
-        // Untouched original faces (e.g. from selective angle bevel) also stay flat
-        const isOrigUntouched = !face.vertexIds.some((vid) =>
-          !sourceSerialized.vertices.some((sv) => sv.id === vid),
-        );
+        const isOrigUntouched = face.vertexIds.every((vid) => origVertIds.has(vid));
         if (isOrigUntouched) {
           const fn = mesh.computeFaceNormal(face);
           face.normals = face.vertexIds.map(() => [fn[0], fn[1], fn[2]]);

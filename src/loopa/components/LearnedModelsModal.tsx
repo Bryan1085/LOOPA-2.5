@@ -34,6 +34,7 @@ import {
   UNIVERSAL_MODEL_ACCEPT,
 } from '../core/io/universalModelImport';
 import {
+  inferLearnedModelMetadata,
   MODEL_CATEGORY_LABELS,
   reconstructDesignFromLearnedModelAsync,
   type LearnedModelCategory,
@@ -284,13 +285,22 @@ export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
       setName('');
       setPrompt('');
       setSummary('');
+      setTagsText('');
+      setCategory('prop');
       setLocalError(null);
       return;
     }
+    const inferred = inferLearnedModelMetadata(
+      candidate.defaultName,
+      candidate.defaultPrompt,
+      candidate.defaultSummary,
+    );
     setSelectedCandidateKey(candidate.key);
     setName(candidate.defaultName);
     setPrompt(candidate.defaultPrompt);
     setSummary(candidate.defaultSummary);
+    setCategory(inferred.category);
+    setTagsText(inferred.tags.join(', '));
     setLocalError(null);
   };
 
@@ -540,9 +550,18 @@ export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
               </p>
             )}
             {localSuccess && (
-              <p className="mt-1 rounded-lg border border-emerald-400/30 bg-emerald-950/35 px-3 py-2 text-xs text-emerald-100">
-                {localSuccess}
-              </p>
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-400/30 bg-emerald-950/35 px-3 py-2 text-xs text-emerald-100">
+                <span>{localSuccess}</span>
+                <a
+                  href="/library"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-cyan-200 underline underline-offset-2 hover:text-cyan-100"
+                >
+                  <span>Ver en BD Web</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
             )}
           </div>
         )}
@@ -829,9 +848,14 @@ export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
                             }`}
                           >
                             <Globe className="h-3.5 w-3.5" />
-                            <span>Público</span>
+                            <span>Público (BD Web IA)</span>
                           </button>
                         </div>
+                        {visibility === 'public' && (
+                          <p className="mt-1.5 text-[10px] text-emerald-300/90">
+                            Se compartirá en la BD web pública para que la IA vaya aprendiendo de este diseño.
+                          </p>
+                        )}
                       </div>
                     </div>
 

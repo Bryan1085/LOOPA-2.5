@@ -619,6 +619,7 @@ describe("Viewport3D modifier combo menu guard", () => {
     it("opens Loop Tools immediately when openLoopToolsMenu is invoked (emulated right click button in edit mode)", () => {
       const ref = createRef<Viewport3DHandle>();
       const onSelectEdgeTopology = vi.fn();
+      const onStartOperator = vi.fn();
       render(
         <Viewport3D
           {...createViewportProps({
@@ -626,6 +627,7 @@ describe("Viewport3D modifier combo menu guard", () => {
             editSelectionMode: "edge",
             selectedComponentIds: new Set(["edge-7"]),
             onSelectEdgeTopology,
+            onStartOperator,
           })}
           ref={ref}
         />,
@@ -637,6 +639,14 @@ describe("Viewport3D modifier combo menu guard", () => {
 
       expect(screen.getByText("Loop Tools")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Circular selección" })).toBeInTheDocument();
+      const influenceBtn = screen.getByRole("button", { name: "Influencia (0–100)" });
+      expect(influenceBtn).toBeEnabled();
+      fireEvent.click(influenceBtn);
+      expect(onStartOperator).toHaveBeenCalledWith("influence");
+
+      act(() => {
+        ref.current?.openLoopToolsMenu();
+      });
 
       fireEvent.click(screen.getByRole("button", { name: "Seleccionar Loop" }));
       expect(onSelectEdgeTopology).toHaveBeenCalledWith("loop", "edge-7");

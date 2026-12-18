@@ -12,6 +12,7 @@ import {
   Minimize2,
   Scissors,
   ScissorsLineDashed,
+  SlidersHorizontal,
   Square,
   X,
 } from 'lucide-react';
@@ -93,6 +94,10 @@ const OPERATOR_META: Record<
   bridge_loops: {
     title: 'Bridge Edge Loops',
     icon: <Link2 className="w-4 h-4 text-[#38bdf8]" />,
+  },
+  influence: {
+    title: 'Influencia',
+    icon: <SlidersHorizontal className="w-4 h-4 text-[#a78bfa]" />,
   },
 };
 
@@ -278,6 +283,11 @@ export const EditOperatorBar: React.FC<EditOperatorBarProps> = ({
             <span className="px-2 py-0.5 rounded bg-[#202631] border border-[#38bdf8]/40 text-[11px] font-mono-tabular text-[#7dd3fc] whitespace-nowrap">
               {mergedCount} cara{mergedCount === 1 ? '' : 's'} nueva
               {mergedCount === 1 ? '' : 's'}
+            </span>
+          )}
+          {config.type === 'influence' && operatorStatusMessage && !operatorError && (
+            <span className="px-2 py-0.5 rounded bg-[#251f33] border border-[#a78bfa]/45 text-[11px] font-mono-tabular text-[#d8b4fe] whitespace-nowrap">
+              {operatorStatusMessage}
             </span>
           )}
         </div>
@@ -680,6 +690,79 @@ export const EditOperatorBar: React.FC<EditOperatorBarProps> = ({
                   params: { ...config.params, iterations },
                 }),
             )}
+          </>
+        )}
+
+        {config.type === 'influence' && (
+          <>
+            <div className="flex items-center gap-2.5 flex-1 min-w-[230px]">
+              <span className="text-[11px] font-medium text-[#b4bac4] whitespace-nowrap">
+                Cantidad
+              </span>
+              <input
+                type="range"
+                aria-label="Deslizador Influencia"
+                min={0}
+                max={100}
+                step={1}
+                value={Math.max(0, Math.min(100, Math.round(config.params.amount)))}
+                onChange={(e) =>
+                  onUpdateConfig({
+                    type: 'influence',
+                    params: {
+                      amount: Math.max(
+                        0,
+                        Math.min(100, Number.parseInt(e.target.value, 10) || 0),
+                      ),
+                    },
+                  })
+                }
+                className="flex-1 min-w-[120px] accent-[#a78bfa] cursor-pointer"
+              />
+              <input
+                type="number"
+                aria-label="Influencia"
+                min={0}
+                max={100}
+                step={1}
+                value={Math.max(0, Math.min(100, Math.round(config.params.amount)))}
+                onChange={(e) => {
+                  const parsed = Number.parseFloat(e.target.value);
+                  if (Number.isFinite(parsed)) {
+                    onUpdateConfig({
+                      type: 'influence',
+                      params: {
+                        amount: Math.max(0, Math.min(100, Math.round(parsed))),
+                      },
+                    });
+                  }
+                }}
+                className="w-16 h-8 px-1.5 rounded bg-[#111317] border border-[#2f333d] text-xs font-mono-tabular text-[#f3f4f6] text-right focus:outline-none focus:border-[#a78bfa]"
+              />
+              <span className="text-[11px] font-mono-tabular text-[#9ca3af]">%</span>
+            </div>
+
+            <div className="flex items-center gap-1">
+              {[0, 25, 50, 75, 100].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() =>
+                    onUpdateConfig({
+                      type: 'influence',
+                      params: { amount: preset },
+                    })
+                  }
+                  className={`h-8 px-2 rounded text-[11px] font-mono-tabular border transition-colors ${
+                    Math.round(config.params.amount) === preset
+                      ? 'bg-[#282138] text-[#c4b5fd] border-[#a78bfa]/60'
+                      : 'bg-[#20232b] text-[#a1a7b3] border-[#2f333d] hover:text-white'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
           </>
         )}
 

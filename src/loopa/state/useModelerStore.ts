@@ -7,9 +7,12 @@ import { parseModelSpecJson } from '../core/io/modelSpec';
 import type { CodeGeneratedPart } from '../core/code/codeGeometryTypes';
 import { EditableMesh, Vec3 } from '../core/mesh/EditableMesh';
 import {
+  applyEdgeInfluence,
+  applyMeshBevelWeight,
   applyObjectTransformToMesh,
   appendMeshGeometry,
   appendTransformedMeshGeometry,
+  BevelWeightScope,
   centerMeshOrigin,
   computeDerivedEditSelection,
   deleteSelectedComponents,
@@ -363,6 +366,7 @@ export type EditOperatorType =
   | 'merge_by_distance'
   | 'dissolve_limited'
   | 'bridge_loops'
+  | 'influence'
   | SelectionTool;
 
 export type EditOperatorParams =
@@ -375,6 +379,7 @@ export type EditOperatorParams =
   | { type: 'merge_by_distance'; params: MergeByDistanceParams }
   | { type: 'dissolve_limited'; params: LimitedDissolveParams }
   | { type: 'bridge_loops'; params: BridgeEdgeLoopsParams }
+  | { type: 'influence'; params: { amount: number } }
   | { type: 'circle'; params: { scale: number } }
   | { type: 'flatten'; params: Record<string, never> }
   | { type: 'smooth'; params: { factor: number; iterations: number } };
@@ -7597,6 +7602,97 @@ export function useModelerStore() {
     ],
   );
 
+  const setMeshBevelWeight = useCallback(
+    (
+      objectId: string,
+      weightPercent: number,
+      scope: BevelWeightScope,
+      recordHistory = true,
+    ): number => {
+      const target = activeObjects.find((o) => o.id === objectId);
+      if (!target || !isEditableMeshObject(target)) return 0;
+      if (isProceduralObject(target, activeObjects)) {
+        showToast(PROCEDURAL_PROTECTED_NOTICE);
+        return 0;
+      }
+      if (target.locked) {
+        showToast('El objeto está bloqueado');
+        return 0;
+      }
+
+      setOperatorSession(null);
+      const sourceMesh = EditableMesh.fromJSON(target.mesh);
+      const selIds =
+        workMode === 'edit' && objectId === selectedObjectId
+          ? selectedComponentIds
+          : new Set<string>();
+      if (scope === 'selection' && selIds.size === 0) {
+        return 0;
+      }
+
+      const res = applyMeshBevelWeight(
+        sourceMesh,
+        weightPercent,
+        scope,
+        editSelectionMode,
+        selIds,
+      );
+      if (res.updatedCount === 0) {
+        return 0;
+      }
+
+      if (recordHistory) {
+        pushHistory(makeSnapshot());
+      }
+      markTimelapseOp(
+        'bevel_weight',
+        'Ajustar peso de Bevel en malla seleccionada',
+        recordHistory ? 0 : 220,
+      );
+      const serialized = res.mesh.toJSON();
+      setProject((p) =>
+        updateActiveScene(p, (scene) => {
+          const updatedScene: SceneData = {
+            ...scene,
+            objects: scene.objects.map((o) => {
+              if (o.id !== objectId) return o;
+              let nextMultires = o.multires;
+              if (nextMultires) {
+                nextMultires = commitMeshChangesToMultires(
+                  nextMultires,
+                  res.mesh,
+                  nextMultires.currentLevel,
+                );
+              }
+              return { ...o, mesh: serialized, multires: nextMultires };
+            }),
+          };
+          return applyObjectVersionsAndSyncProcedural(
+            updatedScene,
+            [objectId],
+            { geometry: true },
+            p.materials ?? projectMaterials,
+          ).nextScene;
+        }),
+      );
+      setHasUnsavedChanges(true);
+      setMeshRevision((r) => r + 1);
+      return res.updatedCount;
+    },
+    [
+      activeObjects,
+      editSelectionMode,
+      makeSnapshot,
+      markTimelapseOp,
+      projectMaterials,
+      pushHistory,
+      selectedComponentIds,
+      selectedObjectId,
+      showToast,
+      workMode,
+    ],
+  );
+
   const applyProceduralNodesModifier = useCallback(
     (objectId: string) => {
       const target = activeObjects.find((o) => o.id === objectId);
@@ -8446,6 +8542,42 @@ export function useModelerStore() {
             },
           },
         });
+      } else if (type === 'influence') {
+        const targetEdgeIds = resolveEdgeIdsForSeamSelection(
+          mesh,
+          editSelectionMode,
+          selectedComponentIds,
+          'mark',
+        );
+        if (targetEdgeIds.size === 0) {
+          showToast(
+            editSelectionMode === 'vertex'
+              ? 'Selecciona al menos 2 vértices que formen una arista para asignar Influencia'
+              : 'Selecciona al menos una arista para asignar Influencia',
+          );
+          return;
+        }
+        let infSum = 0;
+        let infCount = 0;
+        for (const eid of targetEdgeIds) {
+          const edge = mesh.getEdge(eid);
+          if (edge && typeof edge.influence === 'number' && edge.influence > 0) {
+            infSum += edge.influence;
+            infCount++;
+          }
+        }
+        const initialAmount =
+          infCount > 0 ? Math.round(infSum / infCount) : 100;
+        setOperatorSession({
+          objectId: selectedObject.id,
+          baseMesh: selectedObject.mesh,
+          baseSelectionMode: editSelectionMode,
+          baseSelectedIds: baseIds,
+          config: {
+            type: 'influence',
+            params: { amount: initialAmount },
+          },
+        });
       } else if (type === 'merge') {
         const vertIds = mesh.getVertexIdsFromSelection(
           editSelectionMode,
@@ -8716,6 +8848,32 @@ export function useModelerStore() {
       };
     }
 
+    if (cfg.type === 'influence') {
+      const infRes = applyEdgeInfluence(
+        baseMesh,
+        mode,
+        baseSel,
+        cfg.params.amount,
+      );
+      return {
+        previewMesh: infRes.mesh.toJSON(),
+        previewSelectedIds: infRes.nextSelectedIds,
+        previewNextMode: null,
+        effectiveOperatorMode: null,
+        loopCutSegments: [] as [Vec3, Vec3][],
+        loopCutRingEdgeIds: [] as string[],
+        loopCutFaceIds: [] as string[],
+        loopCutIsClosed: false,
+        loopCutError: null,
+        operatorError:
+          infRes.targetEdgeIds.size === 0
+            ? 'No hay aristas válidas en la selección'
+            : null,
+        operatorStatusMessage: `${infRes.updatedCount} arista${infRes.updatedCount === 1 ? '' : 's'} · ${Math.round(cfg.params.amount)}%`,
+        mergedCount: infRes.updatedCount,
+      };
+    }
+
     if (
       cfg.type === 'circle' ||
       cfg.type === 'flatten' ||
@@ -8887,6 +9045,7 @@ export function useModelerStore() {
       circle: 'Circular selección',
       flatten: 'Aplanar selección',
       smooth: 'Suavizar selección',
+      influence: 'Influencia de aristas',
     };
     markTimelapseOp(
       `operator_${cfg.type}`,
@@ -10188,6 +10347,7 @@ export function useModelerStore() {
     reorderModifier,
     removeModifier,
     applyModifier,
+    setMeshBevelWeight,
     applyProceduralNodesModifier,
     startEditOperator,
     updateOperatorConfig,

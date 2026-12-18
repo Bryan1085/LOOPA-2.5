@@ -120,6 +120,43 @@ export function evaluateSolidifyModifier(
     normalsWarningMsg = `Normales de origen con problemas (${details.join(', ')}). Corrígelas en Modo Edición (Recalcular hacia afuera / Invertir normales) para evitar caras invertidas.`;
   }
 
+  const useInfluence = Boolean(params.useInfluence);
+  const vertInfluenceMap = new Map<string, number>();
+  if (useInfluence) {
+    for (const edge of sourceMesh.edges) {
+      const inf =
+        typeof edge.influence === 'number' && edge.influence > 0
+          ? Math.min(100, edge.influence) / 100
+          : 0;
+      if (inf <= 0) continue;
+      vertInfluenceMap.set(
+        edge.v0,
+        Math.max(vertInfluenceMap.get(edge.v0) ?? 0, inf),
+      );
+      vertInfluenceMap.set(
+        edge.v1,
+        Math.max(vertInfluenceMap.get(edge.v1) ?? 0, inf),
+      );
+    }
+    if (vertInfluenceMap.size === 0) {
+      return {
+        mesh: sourceMesh.toJSON(),
+        diagnostic: {
+          modifierId,
+          type: 'solidify',
+          status: 'warning',
+          code: 'no_edge_weights',
+          message:
+            'Ninguna arista tiene Influencia (> 0). Asigna Influencia en Modo Edición → Loop Tools → Influencia.',
+          vertexCount: sourceMesh.vertices.length,
+          edgeCount: sourceMesh.edges.length,
+          faceCount: sourceMesh.faces.length,
+          ...srcStats,
+        },
+      };
+    }
+  }
+
   // Zero thickness -> preserve original mesh cleanly without coincident duplicate faces
   if (Math.abs(params.thickness) < 1e-5) {
     return {
@@ -322,8 +359,9 @@ export function evaluateSolidifyModifier(
       }
     }
 
-    let dOuter = rawOuterDist * evenScale;
-    let dInner = rawInnerDist * evenScale;
+    const vInf = useInfluence ? (vertInfluenceMap.get(vid) ?? 0) : 1;
+    let dOuter = rawOuterDist * evenScale * vInf;
+    let dInner = rawInnerDist * evenScale * vInf;
 
     if (params.clamp > 0) {
       const minLen = vertMinEdgeLen.get(vid);
@@ -386,22 +424,32 @@ export function evaluateSolidifyModifier(
       }
     }
 
-    // Preserve any edge bevelWeight on top & bottom shell edges for downstream Bevel modifiers
+    // Preserve any edge bevelWeight and influence on top & bottom shell edges for downstream modifiers
     for (const edge of sourceMesh.edges) {
-      if (typeof edge.bevelWeight !== 'number' || edge.bevelWeight <= 0) continue;
+      const hasBevelWeight =
+        typeof edge.bevelWeight === 'number' && edge.bevelWeight > 0;
+      const hasInfluence =
+        typeof edge.influence === 'number' && edge.influence > 0;
+      if (!hasBevelWeight && !hasInfluence) continue;
       const topA = topVertMap.get(edge.v0);
       const topB = topVertMap.get(edge.v1);
       if (topA && topB) {
         const eid = outMesh.findEdgeId(topA, topB);
         const eObj = eid ? outMesh.getEdge(eid) : undefined;
-        if (eObj) eObj.bevelWeight = edge.bevelWeight;
+        if (eObj) {
+          if (hasBevelWeight) eObj.bevelWeight = edge.bevelWeight;
+          if (hasInfluence) eObj.influence = edge.influence;
+        }
       }
       const botA = botVertMap.get(edge.v0);
       const botB = botVertMap.get(edge.v1);
       if (botA && botB) {
         const eid = outMesh.findEdgeId(botA, botB);
         const eObj = eid ? outMesh.getEdge(eid) : undefined;
-        if (eObj) eObj.bevelWeight = edge.bevelWeight;
+        if (eObj) {
+          if (hasBevelWeight) eObj.bevelWeight = edge.bevelWeight;
+          if (hasInfluence) eObj.influence = edge.influence;
+        }
       }
     }
   }

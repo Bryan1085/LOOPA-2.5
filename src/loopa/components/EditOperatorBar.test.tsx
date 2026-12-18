@@ -131,3 +131,27 @@ describe('EditOperatorBar circle controls', () => {
     expect(scale).toHaveValue(2.5);
   });
 });
+
+describe('EditOperatorBar influence controls', () => {
+  it('renders 0-100 influence slider, numeric input, and presets', () => {
+    render(
+      <StatefulEditOperatorBar
+        session={createSession({
+          type: 'influence',
+          params: { amount: 100 },
+        })}
+      />,
+    );
+
+    const slider = screen.getByRole('slider', { name: 'Deslizador Influencia' });
+    const input = screen.getByRole('spinbutton', { name: 'Influencia' });
+    expect(input).toHaveValue(100);
+
+    fireEvent.change(slider, { target: { value: '45' } });
+    expect(input).toHaveValue(45);
+
+    fireEvent.click(screen.getByRole('button', { name: '75' }));
+    expect(input).toHaveValue(75);
+  });
+});
+

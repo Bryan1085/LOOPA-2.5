@@ -65,6 +65,7 @@ import {
 } from '../core/modifiers/types';
 import type { GeometryOperationResourceEstimate } from '../core/mesh/resourceManager';
 import type { ActiveGeometryTaskState } from '../state/useModelerStore';
+import type { BevelWeightScope } from '../core/mesh/operations';
 import { ModifierStackPanel } from './ModifierStackPanel';
 import { NumericFieldInput } from './NumericFieldInput';
 import { NumericSliderBar } from './NumericSliderBar';
@@ -157,6 +158,12 @@ interface LinerPanelProps {
   ) => void;
   onRemoveModifier: (objectId: string, modifierId: string) => void;
   onApplyModifier: (objectId: string, modifierId: string) => void;
+  onSetMeshBevelWeight?: (
+    objectId: string,
+    weightPercent: number,
+    scope: BevelWeightScope,
+    recordHistory?: boolean,
+  ) => number;
   onRecalculateNormalsOutside?: (objectId: string) => void;
   onFlipNormals?: (objectId: string) => void;
   onSetObjectShading: (objectId: string, shading: ObjectShadingMode) => void;
@@ -289,6 +296,7 @@ export const LinerPanel: React.FC<LinerPanelProps> = ({
   onReorderModifier,
   onRemoveModifier,
   onApplyModifier,
+  onSetMeshBevelWeight,
   onRecalculateNormalsOutside,
   onFlipNormals,
   onSetObjectShading,
@@ -985,6 +993,9 @@ export const LinerPanel: React.FC<LinerPanelProps> = ({
           <ModifierStackPanel
             selectedObject={selectedObj}
             sceneObjects={objects}
+            workMode={workMode}
+            editSelectionMode={editSelectionMode}
+            selectedComponentIds={selectedComponentIds}
             diagnostics={modifierDiagnostics}
             evaluatedVertexCount={evaluatedVertexCount}
             evaluatedFaceCount={evaluatedFaceCount}
@@ -994,6 +1005,7 @@ export const LinerPanel: React.FC<LinerPanelProps> = ({
             onReorderModifier={onReorderModifier}
             onRemoveModifier={onRemoveModifier}
             onApplyModifier={onApplyModifier}
+            onSetMeshBevelWeight={onSetMeshBevelWeight}
             onRecalculateNormalsOutside={onRecalculateNormalsOutside}
             onFlipNormals={onFlipNormals}
             ngonHighlightActive={ngonHighlightActive}

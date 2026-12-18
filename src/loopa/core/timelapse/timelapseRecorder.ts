@@ -59,6 +59,9 @@ function cloneSceneObjectForSnapshot(obj: SceneObjectData): RawSceneInputObject 
         ...(typeof e.bevelWeight === 'number'
           ? { bevelWeight: e.bevelWeight }
           : {}),
+        ...(typeof e.influence === 'number' && e.influence > 0
+          ? { influence: e.influence }
+          : {}),
         ...(e.isSeam ? { isSeam: true } : {}),
       })),
       faces: obj.mesh.faces.map((f) => ({

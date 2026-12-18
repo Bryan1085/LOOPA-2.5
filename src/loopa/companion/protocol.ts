@@ -536,6 +536,7 @@ const VALID_OPERATORS = new Set([
   'merge_by_distance',
   'dissolve_limited',
   'bridge_loops',
+  'influence',
 ]);
 const VALID_SCULPT_BRUSHES = new Set([
   'draw',

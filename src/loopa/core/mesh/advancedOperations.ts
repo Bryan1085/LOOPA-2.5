@@ -1253,22 +1253,48 @@ export function subdivideMesh(
   }
 
   // 4. Delete original faces & subdivided edges, insert sub-edges for loose edges (like Circle) & new faces
-  mesh.deleteFaces(facesToDelete);
+  const subEdgeAttrSpecs: Array<{
+    pairs: [string, string][];
+    bevelWeight?: number;
+    influence?: number;
+    isSeam?: boolean;
+  }> = [];
 
-  const looseEdgesToKeep: [string, string][] = [];
   for (const eid of edgeIdsToSubdivide) {
     const edge = mesh.getEdge(eid);
     if (!edge) continue;
     const chain = getEdgeChain(edge.v0, edge.v1);
+    const pairs: [string, string][] = [];
     for (let i = 0; i < chain.length - 1; i++) {
-      looseEdgesToKeep.push([chain[i], chain[i + 1]]);
+      pairs.push([chain[i], chain[i + 1]]);
     }
+    subEdgeAttrSpecs.push({
+      pairs,
+      bevelWeight: edge.bevelWeight,
+      influence: edge.influence,
+      isSeam: edge.isSeam,
+    });
   }
+
+  mesh.deleteFaces(facesToDelete);
   mesh.deleteEdges(edgeIdsToSubdivide);
 
-  for (const [a, b] of looseEdgesToKeep) {
-    const ne = mesh.addEdge(a, b);
-    if (ne && mode === 'edge') nextSelected.add(ne.id);
+  for (const spec of subEdgeAttrSpecs) {
+    for (const [a, b] of spec.pairs) {
+      const ne = mesh.addEdge(a, b);
+      if (ne) {
+        if (typeof spec.bevelWeight === 'number' && spec.bevelWeight > 0) {
+          ne.bevelWeight = spec.bevelWeight;
+        }
+        if (typeof spec.influence === 'number' && spec.influence > 0) {
+          ne.influence = spec.influence;
+        }
+        if (spec.isSeam) {
+          ne.isSeam = true;
+        }
+        if (mode === 'edge') nextSelected.add(ne.id);
+      }
+    }
   }
 
   for (const spec of newFacesSpec) {
@@ -2326,6 +2352,14 @@ export function mergeVerticesMesh(
           edge.bevelWeight > keeperEdge.bevelWeight)
       ) {
         keeperEdge.bevelWeight = edge.bevelWeight;
+      }
+      if (
+        keeperEdge &&
+        typeof edge.influence === 'number' &&
+        (typeof keeperEdge.influence !== 'number' ||
+          edge.influence > keeperEdge.influence)
+      ) {
+        keeperEdge.influence = edge.influence;
       }
       continue;
     }

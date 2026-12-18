@@ -761,6 +761,23 @@ export function loopCutMesh(
 
   const facesToDelete = new Set(ring.faceIds);
   const edgesToDelete = new Set(ring.edgeIds);
+  const crossedEdgeAttrs = new Map<
+    string,
+    { bevelWeight?: number; influence?: number; isSeam?: boolean }
+  >();
+  for (const eid of edgesToDelete) {
+    const e = mesh.getEdge(eid);
+    if (
+      e &&
+      (e.bevelWeight !== undefined || e.influence !== undefined || e.isSeam)
+    ) {
+      crossedEdgeAttrs.set(canonicalEdgeKey(e.v0, e.v1), {
+        bevelWeight: e.bevelWeight,
+        influence: e.influence,
+        isSeam: e.isSeam,
+      });
+    }
+  }
 
   mesh.deleteFaces(facesToDelete);
   mesh.deleteEdges(edgesToDelete);
@@ -809,6 +826,48 @@ export function loopCutMesh(
       if (j > 0) {
         const cutEdgeId = mesh.findEdgeId(plan.startChain[j], plan.endChain[j]);
         if (cutEdgeId) nextSelected.add(cutEdgeId);
+      }
+    }
+
+    const startAttrs = crossedEdgeAttrs.get(
+      canonicalEdgeKey(plan.startChain[0], plan.startChain[m - 1]),
+    );
+    if (startAttrs) {
+      for (let j = 0; j < m - 1; j++) {
+        const subId = mesh.findEdgeId(plan.startChain[j], plan.startChain[j + 1]);
+        const subEdge = subId ? mesh.getEdge(subId) : undefined;
+        if (subEdge) {
+          if (typeof startAttrs.bevelWeight === 'number' && startAttrs.bevelWeight > 0) {
+            subEdge.bevelWeight = startAttrs.bevelWeight;
+          }
+          if (typeof startAttrs.influence === 'number' && startAttrs.influence > 0) {
+            subEdge.influence = startAttrs.influence;
+          }
+          if (startAttrs.isSeam) {
+            subEdge.isSeam = true;
+          }
+        }
+      }
+    }
+
+    const endAttrs = crossedEdgeAttrs.get(
+      canonicalEdgeKey(plan.endChain[0], plan.endChain[m - 1]),
+    );
+    if (endAttrs) {
+      for (let j = 0; j < m - 1; j++) {
+        const subId = mesh.findEdgeId(plan.endChain[j], plan.endChain[j + 1]);
+        const subEdge = subId ? mesh.getEdge(subId) : undefined;
+        if (subEdge) {
+          if (typeof endAttrs.bevelWeight === 'number' && endAttrs.bevelWeight > 0) {
+            subEdge.bevelWeight = endAttrs.bevelWeight;
+          }
+          if (typeof endAttrs.influence === 'number' && endAttrs.influence > 0) {
+            subEdge.influence = endAttrs.influence;
+          }
+          if (endAttrs.isSeam) {
+            subEdge.isSeam = true;
+          }
+        }
       }
     }
   }

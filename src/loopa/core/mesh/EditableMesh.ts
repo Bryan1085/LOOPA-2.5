@@ -14,6 +14,7 @@ export interface MeshEdge {
   v0: string;
   v1: string;
   bevelWeight?: number;
+  influence?: number;
   isSeam?: boolean;
   hidden?: boolean;
 }
@@ -89,8 +90,13 @@ export class EditableMesh {
         id: e.id,
         v0: e.v0,
         v1: e.v1,
-        ...(typeof e.bevelWeight === 'number'
-          ? { bevelWeight: e.bevelWeight }
+        ...(typeof e.bevelWeight === 'number' &&
+        Number.isFinite(e.bevelWeight) &&
+        e.bevelWeight > 0
+          ? { bevelWeight: Math.max(0, Math.min(1, e.bevelWeight)) }
+          : {}),
+        ...(typeof e.influence === 'number' && e.influence > 0
+          ? { influence: Math.max(0, Math.min(100, e.influence)) }
           : {}),
         ...(e.isSeam ? { isSeam: true } : {}),
         ...(e.hidden ? { hidden: true } : {}),
@@ -149,7 +155,14 @@ export class EditableMesh {
         id: e.id,
         v0: e.v0,
         v1: e.v1,
-        ...(typeof e.bevelWeight === 'number' ? { bevelWeight: e.bevelWeight } : {}),
+        ...(typeof e.bevelWeight === 'number' &&
+        Number.isFinite(e.bevelWeight) &&
+        e.bevelWeight > 0
+          ? { bevelWeight: Math.max(0, Math.min(1, e.bevelWeight)) }
+          : {}),
+        ...(typeof e.influence === 'number' && e.influence > 0
+          ? { influence: Math.max(0, Math.min(100, e.influence)) }
+          : {}),
         ...(e.isSeam ? { isSeam: true } : {}),
         ...(e.hidden ? { hidden: true } : {}),
       };
@@ -209,8 +222,13 @@ export class EditableMesh {
         id: e.id,
         v0: e.v0,
         v1: e.v1,
-        ...(typeof e.bevelWeight === 'number'
-          ? { bevelWeight: e.bevelWeight }
+        ...(typeof e.bevelWeight === 'number' &&
+        Number.isFinite(e.bevelWeight) &&
+        e.bevelWeight > 0
+          ? { bevelWeight: Math.max(0, Math.min(1, e.bevelWeight)) }
+          : {}),
+        ...(typeof e.influence === 'number' && e.influence > 0
+          ? { influence: Math.max(0, Math.min(100, e.influence)) }
           : {}),
         ...(e.isSeam ? { isSeam: true } : {}),
         ...(e.hidden ? { hidden: true } : {}),

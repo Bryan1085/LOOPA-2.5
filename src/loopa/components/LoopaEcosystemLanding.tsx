@@ -763,6 +763,11 @@ export function LoopaEcosystemLanding({
                       data-swiped={isSwiped ? 'true' : 'false'}
                       data-shape={prefs.thumbnailShape}
                       onClick={(e) => e.stopPropagation()}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setSwipedProjectId((prev) => (prev === proj.id ? null : proj.id));
+                      }}
                       onWheel={(e) => {
                         if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
                           if (e.deltaX > 16) {
@@ -827,7 +832,7 @@ export function LoopaEcosystemLanding({
                                 ? `gallery-share-${proj.id}`
                                 : `gallery-upload-db-${proj.id}`
                             }
-                            title="Compartir"
+                            title="Compartir o subir a BD web para IA"
                             aria-label={`Compartir ${proj.name}`}
                             className="h-9 rounded-xl bg-cyan-500/20 hover:bg-cyan-500 border border-cyan-400/40 text-cyan-200 hover:text-slate-950 flex items-center justify-center shadow-sm transition-colors"
                           >

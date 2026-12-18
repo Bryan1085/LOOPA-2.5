@@ -204,31 +204,43 @@ interface IndexedSubdivMesh {
   positions: Vec3[];
   faces: number[][];
   faceMaterials: (string | undefined)[];
+  vertexInfluences: number[];
+  edgeInfluences: Map<string, number>;
 }
 
 function numericEdgeKey(a: number, b: number): string {
   return a < b ? `${a}_${b}` : `${b}_${a}`;
 }
 
-function runCatmullClarkIteration(input: IndexedSubdivMesh): IndexedSubdivMesh {
+function runCatmullClarkIteration(
+  input: IndexedSubdivMesh,
+  useInfluence: boolean,
+): IndexedSubdivMesh {
   const numVerts = input.positions.length;
   const numFaces = input.faces.length;
 
   // 1. Face Points (average of each face's vertices)
   const facePoints: Vec3[] = new Array(numFaces);
+  const faceInfluences: number[] = new Array(numFaces);
   for (let f = 0; f < numFaces; f++) {
     const fVerts = input.faces[f];
     let sx = 0;
     let sy = 0;
     let sz = 0;
+    let infSum = 0;
     const n = fVerts.length;
     for (let i = 0; i < n; i++) {
-      const p = input.positions[fVerts[i]];
+      const vi = fVerts[i];
+      const p = input.positions[vi];
       sx += p[0];
       sy += p[1];
       sz += p[2];
+      if (useInfluence) {
+        infSum += input.vertexInfluences[vi] ?? 0;
+      }
     }
     facePoints[f] = [sx / n, sy / n, sz / n];
+    faceInfluences[f] = useInfluence ? infSum / Math.max(1, n) : 1;
   }
 
   // 2. Build unique edge structures & vertex-to-face / vertex-to-edge adjacency
@@ -238,6 +250,7 @@ function runCatmullClarkIteration(input: IndexedSubdivMesh): IndexedSubdivMesh {
     adjFaces: number[];
     midpoint: Vec3;
     edgePointIndex: number;
+    influence: number;
   }
 
   const edgeMap = new Map<string, number>();
@@ -258,6 +271,7 @@ function runCatmullClarkIteration(input: IndexedSubdivMesh): IndexedSubdivMesh {
       if (eIdx === undefined) {
         const p0 = input.positions[v0];
         const p1 = input.positions[v1];
+        const eInf = useInfluence ? (input.edgeInfluences.get(key) ?? 0) : 1;
         eIdx = edges.length;
         edges.push({
           a: Math.min(v0, v1),
@@ -269,6 +283,7 @@ function runCatmullClarkIteration(input: IndexedSubdivMesh): IndexedSubdivMesh {
             (p0[2] + p1[2]) * 0.5,
           ],
           edgePointIndex: -1,
+          influence: eInf,
         });
         edgeMap.set(key, eIdx);
         vertEdges[v0].push(eIdx);
@@ -283,13 +298,22 @@ function runCatmullClarkIteration(input: IndexedSubdivMesh): IndexedSubdivMesh {
   // [0 .. numVerts-1]: updated original vertices (V_i)
   // [numVerts .. numVerts + numFaces - 1]: face points (F_f)
   // [numVerts + numFaces .. ]: edge points (E_e)
-  const outPositions: Vec3[] = new Array(
-    numVerts + numFaces + edges.length,
+  const totalOutVerts = numVerts + numFaces + edges.length;
+  const outPositions: Vec3[] = new Array(totalOutVerts);
+  const outVertexInfluences: number[] = new Array(totalOutVerts).fill(
+    useInfluence ? 0 : 1,
   );
 
   // Vertex points (supports arbitrary valence poles n >= 3 and smooth boundaries)
   for (let i = 0; i < numVerts; i++) {
     const p = input.positions[i];
+    const vInf = useInfluence ? (input.vertexInfluences[i] ?? 0) : 1;
+    outVertexInfluences[i] = vInf;
+    if (useInfluence && vInf <= 1e-6) {
+      outPositions[i] = [p[0], p[1], p[2]];
+      continue;
+    }
+
     const incEdges = vertEdges[i];
     const incFaces = vertFaces[i];
 
@@ -301,17 +325,18 @@ function runCatmullClarkIteration(input: IndexedSubdivMesh): IndexedSubdivMesh {
       }
     }
 
+    let ccPos: Vec3;
     if (boundaryNeighbors.length > 0) {
       if (boundaryNeighbors.length === 2) {
         const b0 = input.positions[boundaryNeighbors[0]];
         const b1 = input.positions[boundaryNeighbors[1]];
-        outPositions[i] = [
+        ccPos = [
           (6 * p[0] + b0[0] + b1[0]) / 8,
           (6 * p[1] + b0[1] + b1[1]) / 8,
           (6 * p[2] + b0[2] + b1[2]) / 8,
         ];
       } else {
-        outPositions[i] = [p[0], p[1], p[2]];
+        ccPos = [p[0], p[1], p[2]];
       }
     } else if (incFaces.length >= 3 && incEdges.length === incFaces.length) {
       const n = incFaces.length;
@@ -341,20 +366,32 @@ function runCatmullClarkIteration(input: IndexedSubdivMesh): IndexedSubdivMesh {
       ry /= n;
       rz /= n;
 
-      outPositions[i] = [
+      ccPos = [
         (fx + 2 * rx + (n - 3) * p[0]) / n,
         (fy + 2 * ry + (n - 3) * p[1]) / n,
         (fz + 2 * rz + (n - 3) * p[2]) / n,
       ];
     } else {
       // Fallback for non-standard isolated or valence-2 interior vertices
-      outPositions[i] = [p[0], p[1], p[2]];
+      ccPos = [p[0], p[1], p[2]];
     }
+
+    outPositions[i] =
+      useInfluence && vInf < 1 - 1e-6
+        ? [
+            p[0] + (ccPos[0] - p[0]) * vInf,
+            p[1] + (ccPos[1] - p[1]) * vInf,
+            p[2] + (ccPos[2] - p[2]) * vInf,
+          ]
+        : ccPos;
   }
 
   for (let f = 0; f < numFaces; f++) {
     outPositions[numVerts + f] = facePoints[f];
+    outVertexInfluences[numVerts + f] = faceInfluences[f];
   }
+
+  const outEdgeInfluences = new Map<string, number>();
 
   for (let eIdx = 0; eIdx < edges.length; eIdx++) {
     const e = edges[eIdx];
@@ -362,21 +399,38 @@ function runCatmullClarkIteration(input: IndexedSubdivMesh): IndexedSubdivMesh {
     const pB = input.positions[e.b];
     const outIdx = numVerts + numFaces + eIdx;
     e.edgePointIndex = outIdx;
+    const eInf = useInfluence ? e.influence : 1;
+    outVertexInfluences[outIdx] = eInf;
 
-    if (e.adjFaces.length === 2) {
+    if (useInfluence && eInf > 1e-6) {
+      outEdgeInfluences.set(numericEdgeKey(e.a, outIdx), eInf);
+      outEdgeInfluences.set(numericEdgeKey(e.b, outIdx), eInf);
+    }
+
+    const mid: Vec3 = [
+      (pA[0] + pB[0]) * 0.5,
+      (pA[1] + pB[1]) * 0.5,
+      (pA[2] + pB[2]) * 0.5,
+    ];
+
+    if (e.adjFaces.length === 2 && (!useInfluence || eInf > 1e-6)) {
       const f0 = facePoints[e.adjFaces[0]];
       const f1 = facePoints[e.adjFaces[1]];
-      outPositions[outIdx] = [
+      const ccEdge: Vec3 = [
         (pA[0] + pB[0] + f0[0] + f1[0]) * 0.25,
         (pA[1] + pB[1] + f0[1] + f1[1]) * 0.25,
         (pA[2] + pB[2] + f0[2] + f1[2]) * 0.25,
       ];
+      outPositions[outIdx] =
+        useInfluence && eInf < 1 - 1e-6
+          ? [
+              mid[0] + (ccEdge[0] - mid[0]) * eInf,
+              mid[1] + (ccEdge[1] - mid[1]) * eInf,
+              mid[2] + (ccEdge[2] - mid[2]) * eInf,
+            ]
+          : ccEdge;
     } else {
-      outPositions[outIdx] = [
-        (pA[0] + pB[0]) * 0.5,
-        (pA[1] + pB[1]) * 0.5,
-        (pA[2] + pB[2]) * 0.5,
-      ];
+      outPositions[outIdx] = mid;
     }
   }
 
@@ -407,15 +461,43 @@ function runCatmullClarkIteration(input: IndexedSubdivMesh): IndexedSubdivMesh {
     }
   }
 
-  return { positions: outPositions, faces: outFaces, faceMaterials: outFaceMaterials };
+  return {
+    positions: outPositions,
+    faces: outFaces,
+    faceMaterials: outFaceMaterials,
+    vertexInfluences: outVertexInfluences,
+    edgeInfluences: outEdgeInfluences,
+  };
 }
 
-function editableToIndexed(mesh: EditableMesh): IndexedSubdivMesh {
+function editableToIndexed(
+  mesh: EditableMesh,
+  useInfluence: boolean,
+): IndexedSubdivMesh {
   const vertIndexById = new Map<string, number>();
   const positions: Vec3[] = mesh.vertices.map((v, idx) => {
     vertIndexById.set(v.id, idx);
     return [v.position[0], v.position[1], v.position[2]];
   });
+
+  const vertexInfluences = new Array(positions.length).fill(
+    useInfluence ? 0 : 1,
+  );
+  const edgeInfluences = new Map<string, number>();
+
+  for (const edge of mesh.edges) {
+    const inf =
+      typeof edge.influence === 'number' && edge.influence > 0
+        ? Math.min(100, edge.influence) / 100
+        : 0;
+    if (inf <= 0) continue;
+    const a = vertIndexById.get(edge.v0);
+    const b = vertIndexById.get(edge.v1);
+    if (a === undefined || b === undefined) continue;
+    edgeInfluences.set(numericEdgeKey(a, b), inf);
+    vertexInfluences[a] = Math.max(vertexInfluences[a], inf);
+    vertexInfluences[b] = Math.max(vertexInfluences[b], inf);
+  }
 
   const faces: number[][] = [];
   const faceMaterials: (string | undefined)[] = [];
@@ -426,7 +508,7 @@ function editableToIndexed(mesh: EditableMesh): IndexedSubdivMesh {
       faceMaterials.push(f.materialId);
     }
   }
-  return { positions, faces, faceMaterials };
+  return { positions, faces, faceMaterials, vertexInfluences, edgeInfluences };
 }
 
 function indexedToEditable(indexed: IndexedSubdivMesh): EditableMesh {
@@ -439,6 +521,23 @@ function indexedToEditable(indexed: IndexedSubdivMesh): EditableMesh {
       indexed.faceMaterials[i],
     );
   }
+  if (indexed.edgeInfluences.size > 0) {
+    for (const [key, inf] of indexed.edgeInfluences.entries()) {
+      if (inf <= 0) continue;
+      const sep = key.indexOf('_');
+      if (sep <= 0) continue;
+      const a = Number(key.slice(0, sep));
+      const b = Number(key.slice(sep + 1));
+      const vA = vertIds[a];
+      const vB = vertIds[b];
+      if (!vA || !vB) continue;
+      const eid = out.findEdgeId(vA, vB);
+      const edge = eid ? out.getEdge(eid) : undefined;
+      if (edge) {
+        edge.influence = Math.round(Math.max(1, Math.min(100, inf * 100)));
+      }
+    }
+  }
   out.clearCustomNormals();
   return out;
 }
@@ -450,6 +549,7 @@ export function evaluateSubdivisionModifier(
   options: { isApplying?: boolean } = {},
 ): { mesh: SerializedEditableMesh; diagnostic: ModifierDiagnostic } {
   const params = normalizeSubdivisionParams(rawParams);
+  const useInfluence = Boolean(params.useInfluence);
   const sourceMesh = EditableMesh.fromJSON(sourceSerialized);
   const topo = validateTopologyForSubdivision(sourceMesh);
 
@@ -473,6 +573,31 @@ export function evaluateSubdivisionModifier(
     };
   }
 
+  if (useInfluence) {
+    const hasAnyInfluence = sourceMesh.edges.some(
+      (e) => typeof e.influence === 'number' && e.influence > 0,
+    );
+    if (!hasAnyInfluence) {
+      return {
+        mesh: sourceSerialized,
+        diagnostic: {
+          modifierId,
+          type: 'subdivision',
+          status: 'warning',
+          code: 'no_edge_weights',
+          message:
+            'Ninguna arista tiene Influencia (> 0). Asigna Influencia en Modo Edición → Loop Tools → Influencia.',
+          vertexCount: sourceMesh.vertices.length,
+          edgeCount: sourceMesh.edges.length,
+          faceCount: sourceMesh.faces.length,
+          ngonCount: topo.ngonCount,
+          triangleCount: topo.triangleCount,
+          nonManifoldEdges: topo.nonManifoldEdges,
+        },
+      };
+    }
+  }
+
   const targetLevel: SubdivisionLevel = params.levels;
   if (targetLevel === 0) {
     return {
@@ -493,7 +618,7 @@ export function evaluateSubdivisionModifier(
     };
   }
 
-  let indexed = editableToIndexed(sourceMesh);
+  let indexed = editableToIndexed(sourceMesh, useInfluence);
   let completedLevels = 0;
   let budgetExceeded = false;
 
@@ -527,7 +652,7 @@ export function evaluateSubdivisionModifier(
       break;
     }
 
-    indexed = runCatmullClarkIteration(indexed);
+    indexed = runCatmullClarkIteration(indexed, useInfluence);
     completedLevels = lvl;
   }
 

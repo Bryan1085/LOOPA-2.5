@@ -588,13 +588,40 @@ async function uploadImageToTripo(params: {
   return token;
 }
 
+interface TripoLearnedHintItem {
+  name?: string;
+  summary?: string;
+  boundsSize?: Vec3;
+  geometryProfile?: {
+    isLatheLike?: boolean;
+  };
+}
+
+function formatTripoLearnedHint(
+  examples?: TripoLearnedHintItem[],
+): string | undefined {
+  if (!examples || examples.length === 0) return undefined;
+  const snippets: string[] = [];
+  for (const ex of examples.slice(0, 2)) {
+    const label = ex.name?.trim() || 'Ref';
+    const bounds =
+      ex.boundsSize && ex.boundsSize.length === 3
+        ? ` [${ex.boundsSize.map((v) => Math.round(v * 100) / 100).join('x')}]`
+        : '';
+    const lathe = ex.geometryProfile?.isLatheLike ? ' perfil revolución' : '';
+    const desc = ex.summary?.trim() ? `: ${ex.summary.trim().slice(0, 90)}` : '';
+    snippets.push(`${label}${bounds}${lathe}${desc}`);
+  }
+  return snippets.join(' | ').slice(0, 240);
+}
+
 function buildTripoPrompt(prompt: string, learnedHint?: string): string {
   const trimmed = prompt.trim();
   if (!learnedHint) {
     return trimmed.slice(0, 1024);
   }
-  const combined = `${trimmed} (${learnedHint})`;
-  return combined.length <= 1024 ? combined : trimmed.slice(0, 1024);
+  const combined = `${trimmed} (Referencia BD: ${learnedHint})`;
+  return combined.length <= 1024 ? combined : combined.slice(0, 1024);
 }
 
 function deriveShortTitle(prompt: string): string {
@@ -625,11 +652,13 @@ export function createTripoCodeGenerationAdapter(params: {
     async generate(request) {
       const modelOption = getModelOption('tripo', request.model ?? fallbackModel);
       const startedAt = Date.now();
-      const firstLearnedHint = request.learnedExamples?.[0]?.summary?.slice(0, 140);
+      const learnedHint = formatTripoLearnedHint(
+        request.learnedExamples as TripoLearnedHintItem[] | undefined,
+      );
 
       let taskEndpoint = `${TRIPO_API_BASE}/generation/text-to-model`;
       let taskPayload: Record<string, unknown> = {
-        prompt: buildTripoPrompt(request.prompt, firstLearnedHint),
+        prompt: buildTripoPrompt(request.prompt, learnedHint),
         model: modelOption.id,
         face_limit: TRIPO_FACE_LIMIT,
       };

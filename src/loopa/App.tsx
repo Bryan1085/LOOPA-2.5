@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CloudUpload, Film, ImageDown, Link2, Share2, X } from 'lucide-react';
+import { CloudUpload, ExternalLink, Film, ImageDown, Link2, Share2, X } from 'lucide-react';
 import {
   ExportFormat,
   ExportModelModal,
@@ -151,7 +151,6 @@ import {
   isManuallyEditableMeshObject,
   isProceduralObject,
   PROCEDURAL_PROTECTED_NOTICE,
-  resolveEffectiveObjectData,
 } from './core/project/hierarchy';
 import { useCompanionBridge } from './companion/useCompanionBridge';
 import type { CompanionRemoteToolHandlers } from './companion/useCompanionBridge';
@@ -2379,8 +2378,7 @@ export default function App() {
           projectData.scenes.find((s) => s.id === projectData.activeSceneId) ??
           projectData.scenes[0];
         const rawObjects = activeScene?.objects ?? [];
-        const resolvedObjects = rawObjects
-          .map((obj) => resolveEffectiveObjectData(obj, rawObjects))
+        const resolvedObjects = evaluateObjectsForExport(rawObjects, rawObjects)
           .filter(
             (obj) =>
               obj.objectType === 'mesh' &&
@@ -3559,6 +3557,7 @@ export default function App() {
       onReorderModifier={store.reorderModifier}
       onRemoveModifier={store.removeModifier}
       onApplyModifier={store.applyModifier}
+      onSetMeshBevelWeight={store.setMeshBevelWeight}
       onRecalculateNormalsOutside={store.recalculateObjectNormalsOutside}
       onFlipNormals={store.flipObjectNormals}
       onSetObjectShading={store.setObjectShading}
@@ -5038,6 +5037,7 @@ export default function App() {
             <div className="flex flex-col gap-2">
               <button
                 type="button"
+                data-testid="share-modal-upload-web-db"
                 onClick={() => {
                   const target = shareProjectTarget;
                   setShareProjectTarget(null);
@@ -5047,8 +5047,8 @@ export default function App() {
               >
                 <CloudUpload className="w-4 h-4 text-cyan-300 shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-foreground">Subir a BD Pública 3D</div>
-                  <div className="text-[11px] text-muted-foreground">Publica el modelo en tu catálogo compartido</div>
+                  <div className="text-xs font-bold text-foreground">Compartir a BD Web (Aprendizaje IA)</div>
+                  <div className="text-[11px] text-muted-foreground">Publica este modelo en la web pública para que la IA vaya aprendiendo</div>
                 </div>
               </button>
 
@@ -5099,6 +5099,20 @@ export default function App() {
                   <div className="text-[11px] text-muted-foreground">Reproduce o comparte la creación paso a paso</div>
                 </div>
               </button>
+            </div>
+
+            <div className="pt-2 border-t border-border flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-muted-foreground">Catálogo web de aprendizaje IA</span>
+              <a
+                href="/library"
+                target="_blank"
+                rel="noreferrer"
+                data-testid="share-modal-open-web-db"
+                className="inline-flex items-center gap-1 font-semibold text-cyan-300 hover:text-cyan-200"
+              >
+                <span>Ver BD Web pública</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
             </div>
           </div>
         </div>
@@ -5217,6 +5231,7 @@ export default function App() {
       <LearnedModelsModal
         isOpen={galleryDbModalOpen}
         initialTab="upload"
+        defaultVisibility="public"
         user={firebaseAuth.user}
         authReady={firebaseAuth.authReady}
         isSigningIn={firebaseAuth.isSigningIn}

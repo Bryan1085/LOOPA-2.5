@@ -23,6 +23,7 @@ export type SubdivisionLevel = 0 | 1 | 2 | 3;
 
 export interface SubdivisionModifierParams {
   levels: SubdivisionLevel;
+  useInfluence?: boolean;
 }
 
 export interface SolidifyModifierParams {
@@ -32,9 +33,10 @@ export interface SolidifyModifierParams {
   fillRim: boolean;
   onlyRim: boolean;
   clamp: number;
+  useInfluence?: boolean;
 }
 
-export type BevelLimitMethod = 'angle' | 'all' | 'weight';
+export type BevelLimitMethod = 'none' | 'angle' | 'weight' | 'all';
 
 export interface BevelModifierParams {
   amount: number;
@@ -44,6 +46,7 @@ export interface BevelModifierParams {
   clampOverlap: boolean;
   hardenNormals: boolean;
   profile: number;
+  useInfluence?: boolean;
 }
 
 export interface MultiresModifierParams {
@@ -124,7 +127,7 @@ export const MODIFIER_LABELS: Record<ModifierType, string> = {
 export const TABLET_SUBDIV_MAX_LEVEL: SubdivisionLevel = 3;
 export const TABLET_SUBDIV_FACE_BUDGET = 24_000;
 export const TABLET_SOLIDIFY_FACE_BUDGET = 24_000;
-export const TABLET_BEVEL_MAX_SEGMENTS = 6;
+export const TABLET_BEVEL_MAX_SEGMENTS = 8;
 export const TABLET_BEVEL_FACE_BUDGET = 24_000;
 
 export function createDefaultMirrorParams(): MirrorModifierParams {
@@ -142,6 +145,7 @@ export function createDefaultMirrorParams(): MirrorModifierParams {
 export function createDefaultSubdivisionParams(): SubdivisionModifierParams {
   return {
     levels: 1,
+    useInfluence: false,
   };
 }
 
@@ -153,6 +157,7 @@ export function createDefaultSolidifyParams(): SolidifyModifierParams {
     fillRim: true,
     onlyRim: false,
     clamp: 0,
+    useInfluence: false,
   };
 }
 
@@ -165,6 +170,7 @@ export function createDefaultBevelParams(): BevelModifierParams {
     clampOverlap: true,
     hardenNormals: false,
     profile: 0.5,
+    useInfluence: false,
   };
 }
 
@@ -262,7 +268,11 @@ export function normalizeSubdivisionParams(
     typeof r.levels === 'number' && Number.isFinite(r.levels)
       ? (Math.max(0, Math.min(3, Math.round(r.levels))) as SubdivisionLevel)
       : def.levels;
-  return { levels: lvl };
+  return {
+    levels: lvl,
+    useInfluence:
+      typeof r.useInfluence === 'boolean' ? r.useInfluence : def.useInfluence,
+  };
 }
 
 export function normalizeSolidifyParams(
@@ -296,6 +306,8 @@ export function normalizeSolidifyParams(
     fillRim: typeof r.fillRim === 'boolean' ? r.fillRim : def.fillRim,
     onlyRim: typeof r.onlyRim === 'boolean' ? r.onlyRim : def.onlyRim,
     clamp,
+    useInfluence:
+      typeof r.useInfluence === 'boolean' ? r.useInfluence : def.useInfluence,
   };
 }
 
@@ -312,9 +324,11 @@ export function normalizeBevelParams(raw?: unknown): BevelModifierParams {
       ? Math.max(1, Math.min(TABLET_BEVEL_MAX_SEGMENTS, Math.round(r.segments)))
       : def.segments;
   const limitMethod: BevelLimitMethod =
-    r.limitMethod === 'all' || r.limitMethod === 'weight'
-      ? r.limitMethod
-      : 'angle';
+    r.limitMethod === 'none' || r.limitMethod === 'all'
+      ? 'none'
+      : r.limitMethod === 'weight'
+        ? 'weight'
+        : 'angle';
   const angleLimit =
     typeof r.angleLimit === 'number' && Number.isFinite(r.angleLimit)
       ? Math.max(0, Math.min(180, Number(r.angleLimit.toFixed(1))))
@@ -336,6 +350,8 @@ export function normalizeBevelParams(raw?: unknown): BevelModifierParams {
         ? r.hardenNormals
         : def.hardenNormals,
     profile,
+    useInfluence:
+      typeof r.useInfluence === 'boolean' ? r.useInfluence : def.useInfluence,
   };
 }
 

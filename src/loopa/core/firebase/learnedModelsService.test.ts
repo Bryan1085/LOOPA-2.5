@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createCubeMesh } from '../mesh/primitives';
 import {
   deserializeMeshFromFirestore,
+  getLearnedModelsRevision,
+  inferLearnedModelMetadata,
+  markLearnedModelsDirty,
   reconstructDesignFromLearnedModel,
   reconstructDesignFromLearnedModelAsync,
   selectRelevantLearnedExamples,
@@ -211,5 +214,15 @@ describe('learnedModelsService', () => {
 
     const match = findStrongLearnedMatch([storedRecord], 'hazme un jarron de vidrio');
     expect(match?.id).toBe('lm_vase');
+  });
+
+  it('infers category and tags automatically and increments cache revision when marked dirty', () => {
+    const chair = inferLearnedModelMetadata('Silla Roble', 'Crea una silla moderna');
+    expect(chair.category).toBe('furniture');
+    expect(chair.tags).toEqual(expect.arrayContaining(['silla', 'roble', 'moderna']));
+
+    const revBefore = getLearnedModelsRevision();
+    markLearnedModelsDirty();
+    expect(getLearnedModelsRevision()).toBe(revBefore + 1);
   });
 });

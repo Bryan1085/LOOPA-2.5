@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDown,
@@ -36,14 +36,23 @@ import {
   normalizeSubdivisionParams,
 } from '../core/modifiers/types';
 import { normalizeBooleanParams } from '../core/modifiers/booleanModifier';
+import { EditableMesh } from '../core/mesh/EditableMesh';
+import {
+  type BevelWeightScope,
+  type EditSelectionMode,
+  resolveEdgeIdsForSeamSelection,
+} from '../core/mesh/operations';
 import { isEditableMeshObject } from '../core/project/hierarchy';
-import { MultiresSubdivisionMode, SceneObjectData } from '../core/project/types';
+import { MultiresSubdivisionMode, SceneObjectData, WorkMode } from '../core/project/types';
 import type { GeometryOperationResourceEstimate } from '../core/mesh/resourceManager';
 import type { ActiveGeometryTaskState } from '../state/useModelerStore';
 
 interface ModifierStackPanelProps {
   selectedObject: SceneObjectData | null;
   sceneObjects: SceneObjectData[];
+  workMode?: WorkMode;
+  editSelectionMode?: EditSelectionMode;
+  selectedComponentIds?: ReadonlySet<string>;
   diagnostics: Record<string, ModifierDiagnostic>;
   evaluatedVertexCount: number;
   evaluatedFaceCount: number;
@@ -62,6 +71,12 @@ interface ModifierStackPanelProps {
   ) => void;
   onRemoveModifier: (objectId: string, modifierId: string) => void;
   onApplyModifier: (objectId: string, modifierId: string) => void;
+  onSetMeshBevelWeight?: (
+    objectId: string,
+    weightPercent: number,
+    scope: BevelWeightScope,
+    recordHistory?: boolean,
+  ) => number;
   onRecalculateNormalsOutside?: (objectId: string) => void;
   onFlipNormals?: (objectId: string) => void;
   ngonHighlightActive?: boolean;
@@ -137,6 +152,9 @@ function getModifierShortTitle(type: ModifierType | string): string {
 export const ModifierStackPanel: React.FC<ModifierStackPanelProps> = ({
   selectedObject,
   sceneObjects,
+  workMode = 'object',
+  editSelectionMode = 'edge',
+  selectedComponentIds,
   diagnostics,
   evaluatedVertexCount,
   evaluatedFaceCount,
@@ -146,6 +164,7 @@ export const ModifierStackPanel: React.FC<ModifierStackPanelProps> = ({
   onReorderModifier,
   onRemoveModifier,
   onApplyModifier,
+  onSetMeshBevelWeight,
   onRecalculateNormalsOutside,
   onFlipNormals,
   ngonHighlightActive = false,
@@ -182,6 +201,87 @@ export const ModifierStackPanel: React.FC<ModifierStackPanelProps> = ({
   const proceduralErrorCount = selectedObject?.proceduralErrors?.length ?? 0;
   const modifiers = selectedObject?.modifiers ?? [];
   const multires = selectedObject?.multires;
+
+  const bevelWeightStats = useMemo(() => {
+    if (!selectedObject || !isEditableMeshObject(selectedObject)) {
+      return {
+        totalEdges: 0,
+        weightedEdgeCount: 0,
+        avgWeightedPct: 0,
+        minWeightPct: 0,
+        maxWeightPct: 0,
+        selectedEdgeCount: 0,
+        avgSelectedPct: 0,
+        activeScope: 'selection' as BevelWeightScope,
+        currentWeightPct: 0,
+      };
+    }
+
+    const edges = selectedObject.mesh.edges;
+    const getEdgePct = (e: { influence?: number; bevelWeight?: number }) => {
+      if (typeof e.bevelWeight === 'number') {
+        return Math.max(0, Math.min(100, e.bevelWeight * 100));
+      }
+      if (typeof e.influence === 'number' && e.influence > 0) {
+        return Math.max(0, Math.min(100, e.influence));
+      }
+      return 0;
+    };
+
+    let weightedEdgeCount = 0;
+    let weightedSum = 0;
+    let minWeightPct = 100;
+    let maxWeightPct = 0;
+    for (const edge of edges) {
+      const pct = getEdgePct(edge);
+      if (pct > 0) {
+        weightedEdgeCount++;
+        weightedSum += pct;
+        if (pct < minWeightPct) minWeightPct = pct;
+        if (pct > maxWeightPct) maxWeightPct = pct;
+      }
+    }
+    const avgWeightedPct =
+      weightedEdgeCount > 0 ? Math.round(weightedSum / weightedEdgeCount) : 0;
+
+    let selectedEdgeCount = 0;
+    let avgSelectedPct = 0;
+    if (
+      workMode === 'edit' &&
+      selectedComponentIds &&
+      selectedComponentIds.size > 0
+    ) {
+      const editable = EditableMesh.fromJSON(selectedObject.mesh);
+      const resolvedIds = resolveEdgeIdsForSeamSelection(
+        editable,
+        editSelectionMode,
+        selectedComponentIds,
+        'mark',
+      );
+      selectedEdgeCount = resolvedIds.size;
+      if (selectedEdgeCount > 0) {
+        let selSum = 0;
+        for (const eid of resolvedIds) {
+          const e = editable.getEdge(eid);
+          if (!e) continue;
+          selSum += getEdgePct(e);
+        }
+        avgSelectedPct = Math.round(selSum / selectedEdgeCount);
+      }
+    }
+
+    return {
+      totalEdges: edges.length,
+      weightedEdgeCount,
+      avgWeightedPct,
+      minWeightPct: weightedEdgeCount > 0 ? minWeightPct : 0,
+      maxWeightPct: weightedEdgeCount > 0 ? maxWeightPct : 0,
+      selectedEdgeCount,
+      avgSelectedPct,
+      activeScope: 'selection' as BevelWeightScope,
+      currentWeightPct: selectedEdgeCount > 0 ? avgSelectedPct : 0,
+    };
+  }, [editSelectionMode, selectedComponentIds, selectedObject, workMode]);
   const isTaskBusyOnSelected = Boolean(
     activeGeometryTask &&
       selectedObject &&
@@ -822,16 +922,25 @@ export const ModifierStackPanel: React.FC<ModifierStackPanelProps> = ({
                     {subdivParams && (
                       <span className="px-1.5 py-0.5 rounded bg-[#232734] text-[10px] font-mono-tabular text-[#cbd5e1] shrink-0">
                         N{subdivParams.levels}
+                        {subdivParams.useInfluence ? ' · INF' : ''}
                       </span>
                     )}
                     {solidifyParams && (
                       <span className="px-1.5 py-0.5 rounded bg-[#232734] text-[10px] font-mono-tabular text-[#cbd5e1] shrink-0">
                         {solidifyParams.thickness.toFixed(2)}
+                        {solidifyParams.useInfluence ? ' · INF' : ''}
                       </span>
                     )}
                     {bevelParams && (
                       <span className="px-1.5 py-0.5 rounded bg-[#232734] text-[10px] font-mono-tabular text-[#cbd5e1] shrink-0">
                         {bevelParams.segments}s
+                        {bevelParams.useInfluence
+                          ? ' · INF'
+                          : bevelParams.limitMethod === 'weight'
+                            ? ' · WEIGHT'
+                            : bevelParams.limitMethod === 'none' || bevelParams.limitMethod === 'all'
+                              ? ' · NONE'
+                              : ''}
                       </span>
                     )}
                   </button>
@@ -1399,6 +1508,27 @@ export const ModifierStackPanel: React.FC<ModifierStackPanelProps> = ({
                               className="w-4 h-4 accent-[#34d399]"
                             />
                           </label>
+
+                          <label className="flex items-center justify-between gap-2 min-h-[34px] px-2 rounded-md bg-[#101216] border border-[#a78bfa]/35 cursor-pointer">
+                            <span className="text-[11px] text-[#ddd6fe]">
+                              Solo en Influencia (0–100%)
+                            </span>
+                            <input
+                              type="checkbox"
+                              data-testid="modifier-use-influence-solidify"
+                              disabled={!canModify}
+                              checked={Boolean(solidifyParams.useInfluence)}
+                              onChange={(e) =>
+                                onUpdateModifier(selectedObject.id, mod.id, {
+                                  params: {
+                                    ...solidifyParams,
+                                    useInfluence: e.target.checked,
+                                  },
+                                })
+                              }
+                              className="w-4 h-4 accent-[#a78bfa]"
+                            />
+                          </label>
                         </div>
 
                         {/* Clamp */}
@@ -1527,7 +1657,7 @@ export const ModifierStackPanel: React.FC<ModifierStackPanelProps> = ({
                           />
                         </div>
 
-                        {/* Segments (1..6) */}
+                        {/* Segments (1..8) */}
                         <div className="space-y-1">
                           <div className="flex items-center justify-between text-[11px]">
                             <span className="font-medium text-[#9ca3af]">
@@ -1537,8 +1667,8 @@ export const ModifierStackPanel: React.FC<ModifierStackPanelProps> = ({
                               Máx: {TABLET_BEVEL_MAX_SEGMENTS}
                             </span>
                           </div>
-                          <div className="grid grid-cols-6 gap-1">
-                            {[1, 2, 3, 4, 5, 6].map((seg) => {
+                          <div className="grid grid-cols-4 gap-1">
+                            {[1, 2, 3, 4, 5, 6, 7, 8].map((seg) => {
                               const active = bevelParams.segments === seg;
                               return (
                                 <button
@@ -1571,12 +1701,16 @@ export const ModifierStackPanel: React.FC<ModifierStackPanelProps> = ({
                           <div className="grid grid-cols-3 gap-1">
                             {(
                               [
+                                { id: 'none', label: 'None' },
                                 { id: 'angle', label: 'Angle' },
-                                { id: 'all', label: 'All Edges' },
                                 { id: 'weight', label: 'Weight' },
                               ] as { id: BevelLimitMethod; label: string }[]
                             ).map((opt) => {
-                              const active = bevelParams.limitMethod === opt.id;
+                              const normalizedMethod =
+                                bevelParams.limitMethod === 'all'
+                                  ? 'none'
+                                  : bevelParams.limitMethod;
+                              const active = normalizedMethod === opt.id;
                               return (
                                 <button
                                   key={opt.id}
@@ -1666,6 +1800,192 @@ export const ModifierStackPanel: React.FC<ModifierStackPanelProps> = ({
                                 }}
                                 className="w-full accent-[#a78bfa]"
                               />
+                            </div>
+                          )}
+
+                          {bevelParams.limitMethod === 'weight' && (
+                            <div
+                              data-testid="bevel-weight-panel"
+                              className="px-2 py-2 rounded-md bg-[#101216] border border-[#a78bfa]/35 space-y-2"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className="font-medium text-[#ddd6fe] truncate">
+                                  Bevel Weight (0.0 – 1.0)
+                                </span>
+                                <span
+                                  data-testid="bevel-weight-target-badge"
+                                  className="px-1.5 py-0.5 rounded bg-[#1f1a2e] border border-[#a78bfa]/30 text-[10px] font-medium text-[#c4b5fd] truncate max-w-[120px]"
+                                  title={`Solo modifica la malla seleccionada: ${selectedObject.name}`}
+                                >
+                                  Solo: {selectedObject.name}
+                                </span>
+                              </div>
+
+                              <div className="text-[10px] text-[#9ca3af] leading-snug">
+                                {bevelWeightStats.selectedEdgeCount > 0 ? (
+                                  <span>
+                                    Asignar peso a{' '}
+                                    <strong className="text-[#e4e6eb]">
+                                      {bevelWeightStats.selectedEdgeCount} arista
+                                      {bevelWeightStats.selectedEdgeCount === 1 ? '' : 's'}
+                                    </strong>{' '}
+                                    seleccionada
+                                    {bevelWeightStats.selectedEdgeCount === 1 ? '' : 's'} en{' '}
+                                    <strong className="text-[#ddd6fe]">
+                                      {selectedObject.name}
+                                    </strong>{' '}
+                                    (las demás conservan su peso).
+                                  </span>
+                                ) : bevelWeightStats.weightedEdgeCount > 0 ? (
+                                  <span>
+                                    <strong className="text-[#e4e6eb]">
+                                      {bevelWeightStats.weightedEdgeCount} arista
+                                      {bevelWeightStats.weightedEdgeCount === 1 ? '' : 's'}
+                                    </strong>{' '}
+                                    con peso almacenado en{' '}
+                                    <strong className="text-[#ddd6fe]">
+                                      {selectedObject.name}
+                                    </strong>{' '}
+                                    (
+                                    {(bevelWeightStats.minWeightPct / 100).toFixed(2)} –{' '}
+                                    {(bevelWeightStats.maxWeightPct / 100).toFixed(2)}). Selecciona aristas en Modo Edición para modificar pesos individuales.
+                                  </span>
+                                ) : (
+                                  <span>
+                                    Solo en{' '}
+                                    <strong className="text-[#ddd6fe]">
+                                      {selectedObject.name}
+                                    </strong>{' '}
+                                    ({bevelWeightStats.totalEdges} aristas). Selecciona aristas en Modo Edición para asignar Bevel Weight (0.0 – 1.0).
+                                  </span>
+                                )}
+                              </div>
+
+                              {onSetMeshBevelWeight && (
+                                <>
+                                  {bevelWeightStats.selectedEdgeCount > 0 && (
+                                    <>
+                                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                                        <span className="text-[#9ca3af]">
+                                          Peso de arista (0.0 – 1.0)
+                                        </span>
+                                        <input
+                                          type="number"
+                                          data-testid="bevel-weight-input"
+                                          disabled={!canModify}
+                                          step={0.05}
+                                          min={0}
+                                          max={1}
+                                          value={Number(
+                                            (bevelWeightStats.currentWeightPct / 100).toFixed(2),
+                                          )}
+                                          onChange={(e) => {
+                                            const val = parseFloat(e.target.value);
+                                            if (!Number.isNaN(val)) {
+                                              const clamped01 = Math.max(0, Math.min(1, val));
+                                              onSetMeshBevelWeight(
+                                                selectedObject.id,
+                                                Number((clamped01 * 100).toFixed(2)),
+                                                'selection',
+                                                true,
+                                              );
+                                            }
+                                          }}
+                                          className="w-16 h-6 px-1.5 rounded bg-[#181b22] border border-[#2f3544] text-right text-[11px] font-mono-tabular text-[#e4e6eb] outline-none focus:border-[#a78bfa]"
+                                        />
+                                      </div>
+                                      <input
+                                        type="range"
+                                        data-testid="bevel-weight-slider"
+                                        disabled={!canModify}
+                                        min={0}
+                                        max={1}
+                                        step={0.01}
+                                        value={Number(
+                                          (bevelWeightStats.currentWeightPct / 100).toFixed(2),
+                                        )}
+                                        onPointerDown={() => {
+                                          sliderHistoryRecordedRef.current = false;
+                                        }}
+                                        onPointerUp={() => {
+                                          sliderHistoryRecordedRef.current = false;
+                                        }}
+                                        onPointerCancel={() => {
+                                          sliderHistoryRecordedRef.current = false;
+                                        }}
+                                        onBlur={() => {
+                                          sliderHistoryRecordedRef.current = false;
+                                        }}
+                                        onChange={(e) => {
+                                          const shouldRecord =
+                                            !sliderHistoryRecordedRef.current;
+                                          sliderHistoryRecordedRef.current = true;
+                                          const val01 = Math.max(
+                                            0,
+                                            Math.min(1, Number(e.target.value)),
+                                          );
+                                          onSetMeshBevelWeight(
+                                            selectedObject.id,
+                                            Number((val01 * 100).toFixed(2)),
+                                            'selection',
+                                            shouldRecord,
+                                          );
+                                        }}
+                                        className="w-full accent-[#a78bfa]"
+                                      />
+                                      <div className="grid grid-cols-5 gap-1">
+                                        {[0, 25, 50, 75, 100].map((preset) => {
+                                          const active =
+                                            Math.abs(
+                                              bevelWeightStats.currentWeightPct - preset,
+                                            ) < 0.5;
+                                          return (
+                                            <button
+                                              key={preset}
+                                              type="button"
+                                              data-testid={`bevel-weight-preset-${preset}`}
+                                              disabled={!canModify}
+                                              onClick={() =>
+                                                onSetMeshBevelWeight(
+                                                  selectedObject.id,
+                                                  preset,
+                                                  'selection',
+                                                  true,
+                                                )
+                                              }
+                                              className={`h-6 rounded text-[10px] font-semibold font-mono-tabular border transition-colors ${
+                                                active
+                                                  ? 'bg-[#251f38] border-[#a78bfa] text-[#ddd6fe]'
+                                                  : 'bg-[#181b22] border-[#292d38] text-[#9ca3af] hover:text-white'
+                                              }`}
+                                            >
+                                              {(preset / 100).toFixed(2)}
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    </>
+                                  )}
+                                  {bevelWeightStats.weightedEdgeCount > 0 && (
+                                    <button
+                                      type="button"
+                                      data-testid="bevel-weight-clear-btn"
+                                      disabled={!canModify}
+                                      onClick={() =>
+                                        onSetMeshBevelWeight(
+                                          selectedObject.id,
+                                          0,
+                                          'weighted',
+                                          true,
+                                        )
+                                      }
+                                      className="w-full h-6 rounded bg-[#181b22] hover:bg-[#271b20] border border-[#343947] hover:border-[#ef4444]/40 text-[10px] font-medium text-[#9ca3af] hover:text-[#fca5a5] transition-colors"
+                                    >
+                                      Limpiar todos los pesos de {selectedObject.name}
+                                    </button>
+                                  )}
+                                </>
+                              )}
                             </div>
                           )}
                         </div>
@@ -1771,6 +2091,27 @@ export const ModifierStackPanel: React.FC<ModifierStackPanelProps> = ({
                               className="w-4 h-4 accent-[#a78bfa]"
                             />
                           </label>
+
+                          <label className="flex items-center justify-between gap-2 min-h-[34px] px-2 rounded-md bg-[#101216] border border-[#a78bfa]/35 cursor-pointer">
+                            <span className="text-[11px] text-[#ddd6fe]">
+                              Solo en Influencia (0–100%)
+                            </span>
+                            <input
+                              type="checkbox"
+                              data-testid="modifier-use-influence-bevel"
+                              disabled={!canModify}
+                              checked={Boolean(bevelParams.useInfluence)}
+                              onChange={(e) =>
+                                onUpdateModifier(selectedObject.id, mod.id, {
+                                  params: {
+                                    ...bevelParams,
+                                    useInfluence: e.target.checked,
+                                  },
+                                })
+                              }
+                              className="w-4 h-4 accent-[#a78bfa]"
+                            />
+                          </label>
                         </div>
                       </>
                     )}
@@ -1801,7 +2142,7 @@ export const ModifierStackPanel: React.FC<ModifierStackPanelProps> = ({
                                       selectedObject.id,
                                       mod.id,
                                       {
-                                        params: { levels: lvl },
+                                        params: { ...subdivParams, levels: lvl },
                                       },
                                     )
                                   }
@@ -1819,6 +2160,27 @@ export const ModifierStackPanel: React.FC<ModifierStackPanelProps> = ({
                             })}
                           </div>
                         </div>
+
+                        <label className="flex items-center justify-between gap-2 min-h-[34px] px-2 rounded-md bg-[#101216] border border-[#a78bfa]/35 cursor-pointer">
+                          <span className="text-[11px] text-[#ddd6fe]">
+                            Solo en Influencia (0–100%)
+                          </span>
+                          <input
+                            type="checkbox"
+                            data-testid="modifier-use-influence-subdivision"
+                            disabled={!canModify}
+                            checked={Boolean(subdivParams.useInfluence)}
+                            onChange={(e) =>
+                              onUpdateModifier(selectedObject.id, mod.id, {
+                                params: {
+                                  ...subdivParams,
+                                  useInfluence: e.target.checked,
+                                },
+                              })
+                            }
+                            className="w-4 h-4 accent-[#a78bfa]"
+                          />
+                        </label>
                       </>
                     )}
 

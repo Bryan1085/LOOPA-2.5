@@ -25,6 +25,7 @@ import {
   RotateCw,
   Scissors,
   ScissorsLineDashed,
+  SlidersHorizontal,
   Square,
   Trash2,
   Triangle,
@@ -271,9 +272,22 @@ export const ViewportContextMenu: React.FC<ViewportContextMenuProps> = ({
         label: 'Suavizar selección',
         icon: <Grid className="w-4 h-4 text-[#a78bfa]" />,
         disabled: selectedVertexCount === 0,
-        dividerAfter: true,
         onSelect: () => {
           onStartOperator('smooth');
+          onClose();
+        },
+      },
+      {
+        id: 'loop_influence',
+        label: 'Influencia (0–100)',
+        icon: <SlidersHorizontal className="w-4 h-4 text-[#a78bfa]" />,
+        disabled:
+          workMode !== 'edit' ||
+          selectedCount === 0 ||
+          (editSelectionMode === 'vertex' && selectedVertexCount < 2),
+        dividerAfter: true,
+        onSelect: () => {
+          onStartOperator('influence');
           onClose();
         },
       },
@@ -564,6 +578,17 @@ export const ViewportContextMenu: React.FC<ViewportContextMenuProps> = ({
           dividerAfter: true,
           onSelect: () => {
             onStartOperator('merge_by_distance');
+            onClose();
+          },
+        },
+        {
+          id: 'edge_influence',
+          label: 'Influencia (0–100)',
+          icon: <SlidersHorizontal className="w-4 h-4 text-[#a78bfa]" />,
+          disabled: editSelectionMode === 'vertex' && selectedVertexCount < 2,
+          dividerAfter: !onMarkSeams,
+          onSelect: () => {
+            onStartOperator('influence');
             onClose();
           },
         },
