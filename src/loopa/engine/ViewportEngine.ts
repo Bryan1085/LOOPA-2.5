@@ -1298,7 +1298,11 @@ export class ViewportEngine {
   public getCameraState(): TimelapseCameraState {
     const pos = this.activeCamera.position;
     const tgt = this.orbitControls.target;
-    const orthoHeight = Math.max(0.2, this.orthographicCamera.top - this.orthographicCamera.bottom);
+    const orthoHeight = Math.max(
+      0.2,
+      (this.orthographicCamera.top - this.orthographicCamera.bottom) /
+        Math.max(0.05, this.orthographicCamera.zoom),
+    );
     return {
       position: [pos.x, pos.y, pos.z],
       target: [tgt.x, tgt.y, tgt.z],
@@ -7327,6 +7331,7 @@ export class ViewportEngine {
   public captureTransparentPngDataUrl(
     targetObjectIds?: Set<string> | null,
     maxDimension?: number,
+    cameraOverride?: TimelapseCameraState | null,
   ): string | null {
     if (this.disposed) return null;
     const tHelper = this.transformControls.getHelper();
@@ -7359,6 +7364,47 @@ export class ViewportEngine {
       }
     }
 
+    let renderCamera: THREE.PerspectiveCamera | THREE.OrthographicCamera =
+      this.activeCamera;
+    if (cameraOverride) {
+      const aspect = Math.max(
+        0.1,
+        this.renderer.domElement.width /
+          Math.max(1, this.renderer.domElement.height),
+      );
+      if (cameraOverride.projection === 'orthographic') {
+        const halfH = Math.max(0.1, (cameraOverride.orthoHeight || 7) * 0.5);
+        const halfW = halfH * aspect;
+        const orthoCam = new THREE.OrthographicCamera(
+          -halfW,
+          halfW,
+          halfH,
+          -halfH,
+          -100,
+          500,
+        );
+        orthoCam.up.set(0, 0, 1);
+        orthoCam.position.set(...cameraOverride.position);
+        orthoCam.lookAt(...cameraOverride.target);
+        orthoCam.updateProjectionMatrix();
+        orthoCam.updateMatrixWorld(true);
+        renderCamera = orthoCam;
+      } else {
+        const perspCam = new THREE.PerspectiveCamera(
+          this.perspectiveCamera.fov,
+          aspect,
+          0.05,
+          500,
+        );
+        perspCam.up.set(0, 0, 1);
+        perspCam.position.set(...cameraOverride.position);
+        perspCam.lookAt(...cameraOverride.target);
+        perspCam.updateProjectionMatrix();
+        perspCam.updateMatrixWorld(true);
+        renderCamera = perspCam;
+      }
+    }
+
     try {
       this.scene.background = null;
       this.scene.fog = null;
@@ -7375,7 +7421,7 @@ export class ViewportEngine {
 
       this.renderer.setClearColor(0x000000, 0);
       this.renderer.clear();
-      this.renderer.render(this.scene, this.activeCamera);
+      this.renderer.render(this.scene, renderCamera);
       return cropCanvasToTransparentPng(this.renderer.domElement, 20, maxDimension);
     } catch {
       return null;

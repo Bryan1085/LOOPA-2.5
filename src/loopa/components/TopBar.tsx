@@ -122,6 +122,8 @@ interface TopBarProps {
   connectedCompanionCount?: number;
   onOpenConnectedDevices?: () => void;
   onSyncProject?: () => void;
+  referenceWindowOpen?: boolean;
+  onToggleReferenceWindow?: () => void;
 }
 
 const CAMERA_VIEW_PRESETS: {
@@ -188,6 +190,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   connectedCompanionCount = 0,
   onOpenConnectedDevices,
   onSyncProject,
+  referenceWindowOpen = false,
+  onToggleReferenceWindow,
 }) => {
   const [openMenu, setOpenMenu] = useState<{
     key: TopMenuKey;
@@ -899,6 +903,32 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <Check className="w-4 h-4 text-[#5ecd6e] shrink-0" />
                 )}
               </button>
+
+              {onToggleReferenceWindow && (
+                <button
+                  type="button"
+                  role="menuitemcheckbox"
+                  aria-checked={referenceWindowOpen}
+                  data-testid="topbar-reference-window-toggle"
+                  onClick={() => {
+                    onToggleReferenceWindow();
+                    setOpenMenu(null);
+                  }}
+                  className={`w-full min-h-[38px] px-2.5 rounded-lg text-xs font-medium flex items-center justify-between gap-2 text-left transition-colors ${
+                    referenceWindowOpen
+                      ? 'bg-[#112433] border border-[#38bdf8]/70 text-[#7dd3fc]'
+                      : 'hover:bg-[#252932] text-[#e4e6eb] border border-transparent'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <ImageIcon className="w-4 h-4 shrink-0 text-[#38bdf8]" />
+                    <span className="truncate">Ventana de referencias</span>
+                  </span>
+                  {referenceWindowOpen && (
+                    <Check className="w-4 h-4 text-[#38bdf8] shrink-0" />
+                  )}
+                </button>
+              )}
             </div>
           )}
 

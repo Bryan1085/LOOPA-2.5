@@ -16,6 +16,10 @@ import {
   ReturnToGalleryModal,
 } from './components/GalleryModals';
 import { FloatingRadialPair } from './components/FloatingRadialPair';
+import {
+  FloatingReferenceWindow,
+  type FloatingReferenceImageItem,
+} from './components/FloatingReferenceWindow';
 import { handleIntegerFieldWheel } from './components/integerFieldWheel';
 import { LeftToolSidebar } from './components/LeftToolSidebar';
 import { LinerPanel } from './components/LinerPanel';
@@ -189,9 +193,161 @@ export default function App() {
     () => loadToolbarLayoutPreferences(),
   );
   const [interfaceFullscreen, setInterfaceFullscreen] = useState(false);
+  const [referenceWindowOpen, setReferenceWindowOpen] = useState(false);
+  const [referenceImages, setReferenceImages] = useState<
+    FloatingReferenceImageItem[]
+  >([]);
+  const [activeReferenceImageId, setActiveReferenceImageId] = useState<
+    string | null
+  >(null);
   const [selectedMaterialId, setSelectedMaterialId] = useState<string | null>(
     null,
   );
+
+  const handleToggleReferenceWindow = useCallback(() => {
+    setReferenceWindowOpen((open) => !open);
+  }, []);
+
+  const handleAddReferenceImages = useCallback(
+    (items: FloatingReferenceImageItem[]) => {
+      if (items.length === 0) return;
+      const next = items[0];
+      setReferenceImages([next]);
+      setActiveReferenceImageId(next.id);
+    },
+    [],
+  );
+
+  const handleRemoveReferenceImage = useCallback((id: string) => {
+    setReferenceImages((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      setActiveReferenceImageId((currentId) => {
+        if (currentId !== id) return currentId;
+        return next[0]?.id ?? null;
+      });
+      return next;
+    });
+  }, []);
+
+  const LIVE_MODEL_CAPTURE_ID = 'ref_live_model_capture';
+
+  const captureLiveModelReferenceItem = useCallback(
+    (
+      existingLiveItem?: FloatingReferenceImageItem | null,
+    ): FloatingReferenceImageItem | null => {
+      const preservedCameraState =
+        existingLiveItem?.sourceKind === 'live_model_capture'
+          ? (existingLiveItem.capturedCameraState ?? null)
+          : null;
+
+      const initialCameraState =
+        preservedCameraState ?? viewportRef.current?.getCameraState() ?? null;
+
+      let pngDataUrl =
+        viewportRef.current?.captureTransparentPng(
+          null,
+          512,
+          initialCameraState,
+        ) ?? null;
+
+      if (!pngDataUrl) {
+        pngDataUrl =
+          store.renderedObjects.length > 0
+            ? renderObjectsSceneTransparentPng(
+                store.renderedObjects,
+                store.materials,
+                {
+                  width: 512,
+                  height: 512,
+                  padding: 20,
+                },
+              )
+            : renderProjectSceneTransparentPng(store.project, {
+                width: 512,
+                height: 512,
+                padding: 20,
+              });
+      }
+
+      if (!pngDataUrl) return null;
+
+      const sceneLabel = store.project.name || 'escena';
+      const safeSlug =
+        sceneLabel
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9-_]+/gi, '-')
+          .replace(/^-+|-+$/g, '') || 'escena';
+
+      return {
+        id: LIVE_MODEL_CAPTURE_ID,
+        name: `${sceneLabel} (PNG)`,
+        fileName: `${safeSlug}.png`,
+        mimeType: 'image/png',
+        imageDataUrl: pngDataUrl,
+        naturalWidth: 512,
+        naturalHeight: 512,
+        sourceKind: 'live_model_capture',
+        capturedCameraState: initialCameraState,
+      };
+    },
+    [store.materials, store.project, store.renderedObjects],
+  );
+
+  const handleCaptureReferenceModelThumbnail = useCallback(() => {
+    const captured = captureLiveModelReferenceItem(null);
+    if (!captured) {
+      store.showToast('No hay ningún modelo 3D visible para capturar en PNG.');
+      return;
+    }
+    handleAddReferenceImages([captured]);
+  }, [captureLiveModelReferenceItem, handleAddReferenceImages, store]);
+
+  const liveReferenceRefreshTimerRef = useRef<number | null>(null);
+  const captureLiveModelRef = useRef(captureLiveModelReferenceItem);
+  captureLiveModelRef.current = captureLiveModelReferenceItem;
+  const isLiveModelReferenceActiveRef = useRef(false);
+  const activeReferenceImageRef = useRef<FloatingReferenceImageItem | null>(null);
+  activeReferenceImageRef.current =
+    referenceImages.find((img) => img.id === activeReferenceImageId) ??
+    referenceImages[0] ??
+    null;
+
+  const scheduleLiveReferenceModelRefresh = useCallback((delayMs = 80) => {
+    if (!isLiveModelReferenceActiveRef.current) return;
+    if (liveReferenceRefreshTimerRef.current !== null) return;
+    liveReferenceRefreshTimerRef.current = window.setTimeout(() => {
+      liveReferenceRefreshTimerRef.current = null;
+      if (!isLiveModelReferenceActiveRef.current) return;
+      const currentLive = activeReferenceImageRef.current;
+      if (!currentLive || currentLive.sourceKind !== 'live_model_capture') {
+        return;
+      }
+      const nextItem = captureLiveModelRef.current(currentLive);
+      if (!nextItem) return;
+      setReferenceImages((prev) => {
+        const current = prev[0];
+        if (!current || current.sourceKind !== 'live_model_capture') {
+          return prev;
+        }
+        if (
+          current.imageDataUrl === nextItem.imageDataUrl &&
+          current.name === nextItem.name
+        ) {
+          return prev;
+        }
+        return [nextItem];
+      });
+    }, delayMs);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (liveReferenceRefreshTimerRef.current !== null) {
+        window.clearTimeout(liveReferenceRefreshTimerRef.current);
+      }
+    };
+  }, []);
 
   const updateToolbarPrefs = useCallback(
     (
@@ -564,6 +720,7 @@ export default function App() {
     (id: string, transform: ObjectTransform) => {
       setLiveTransformOverride({ id, transform });
       liveSyncPendingRef.current = { id, transform };
+      scheduleLiveReferenceModelRefresh(110);
       if (liveSyncRafRef.current === null) {
         liveSyncRafRef.current = window.requestAnimationFrame(() => {
           liveSyncRafRef.current = null;
@@ -575,7 +732,7 @@ export default function App() {
         });
       }
     },
-    [store],
+    [scheduleLiveReferenceModelRefresh, store],
   );
 
   const handleCommitObjectTransform = useCallback(
@@ -1277,6 +1434,44 @@ export default function App() {
     }
     return lastAppIdRef.current;
   })();
+
+  const isReferenceWindowSupportedApp =
+    activeView !== 'gallery' &&
+    activeView !== 'timelapse' &&
+    activeView !== 'code' &&
+    (activeAppId === 'modeler' ||
+      activeAppId === 'sculpt' ||
+      activeAppId === 'materials');
+
+  const isLiveModelReferenceActive =
+    isReferenceWindowSupportedApp &&
+    referenceWindowOpen &&
+    (referenceImages.find((img) => img.id === activeReferenceImageId) ??
+      referenceImages[0])?.sourceKind === 'live_model_capture';
+
+  isLiveModelReferenceActiveRef.current = isLiveModelReferenceActive;
+
+  useEffect(() => {
+    if (!isLiveModelReferenceActive) {
+      if (liveReferenceRefreshTimerRef.current !== null) {
+        window.clearTimeout(liveReferenceRefreshTimerRef.current);
+        liveReferenceRefreshTimerRef.current = null;
+      }
+      return;
+    }
+    scheduleLiveReferenceModelRefresh(70);
+  }, [
+    isLiveModelReferenceActive,
+    scheduleLiveReferenceModelRefresh,
+    store.renderedObjects,
+    store.meshRevision,
+    store.materials,
+    store.settings.displayMode,
+    store.settings.xrayTransparency,
+    store.settings.showWireframeOverlay,
+    store.settings.showFaceOrientation,
+    store.operatorSession,
+  ]);
 
   /* ==========================================================================
    * Academia LOOPA — Interactive Tutorial Runner
@@ -3800,6 +3995,10 @@ export default function App() {
           connectedCompanionCount={companionBridge.connectedDevicesCount}
           onSyncProject={() => setProjectSyncMode('host')}
           onOpenConnectedDevices={handleOpenConnectedDevices}
+          referenceWindowOpen={isReferenceWindowSupportedApp && referenceWindowOpen}
+          onToggleReferenceWindow={
+            isReferenceWindowSupportedApp ? handleToggleReferenceWindow : undefined
+          }
           pwaInstallButton={<PWAInstallButton />}
         />
       )}
@@ -3826,6 +4025,10 @@ export default function App() {
             onChangeEditSelectionMode={store.changeEditSelectionMode}
             onToggleToolbar={handleToggleLeftToolbar}
             onToggleWorkMode={handleSharedWorkModeChange}
+            referenceWindowOpen={isReferenceWindowSupportedApp && referenceWindowOpen}
+            onToggleReferenceWindow={
+              isReferenceWindowSupportedApp ? handleToggleReferenceWindow : undefined
+            }
           />
         )}
 
@@ -4224,6 +4427,7 @@ export default function App() {
               sculptSettings={store.sculptSettings}
               onLiveSculptStroke={(id, nextMesh) => {
                 viewportRef.current?.syncLiveMeshPreview(id, nextMesh);
+                scheduleLiveReferenceModelRefresh(110);
               }}
               onCommitSculptStroke={store.commitSculptStroke}
               onUpdateOperatorConfig={store.updateOperatorConfig}
@@ -4391,6 +4595,7 @@ export default function App() {
               sculptSecondViewportVisible
             ) {
               secondaryViewportRef.current?.syncLiveMeshPreview(id, nextMesh);
+              scheduleLiveReferenceModelRefresh(110);
             }
           }}
           onCommitSculptStroke={store.commitSculptStroke}
@@ -4689,6 +4894,20 @@ export default function App() {
             onChangeStrength={(strength) => store.updateSculptSettings({ strength })}
             boundsClassName={radialBoundsClass}
             testIdPrefix="main-sculpt-procreate"
+          />
+        )}
+
+        {isReferenceWindowSupportedApp && (
+          <FloatingReferenceWindow
+            isOpen={referenceWindowOpen}
+            images={referenceImages}
+            activeImageId={activeReferenceImageId}
+            onAddImages={handleAddReferenceImages}
+            onSelectImage={setActiveReferenceImageId}
+            onCaptureModelThumbnail={handleCaptureReferenceModelThumbnail}
+            onRemoveImage={handleRemoveReferenceImage}
+            onClose={() => setReferenceWindowOpen(false)}
+            onNotify={store.showToast}
           />
         )}
 

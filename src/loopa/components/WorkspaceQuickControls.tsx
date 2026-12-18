@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Box, ChevronDown, Scissors, Wrench } from 'lucide-react';
+import { Box, ChevronDown, ImagePlus, Scissors, Wrench } from 'lucide-react';
 import type { LoopaAppId } from '../core/ecosystem/types';
 import type { EditSelectionMode } from '../core/mesh/operations';
 import type { LeftToolbarDisplayMode } from '../core/project/storage';
@@ -18,6 +18,8 @@ interface WorkspaceQuickControlsProps {
   onChangeEditSelectionMode?: (mode: EditSelectionMode) => void;
   onToggleToolbar: () => void;
   onToggleWorkMode: (mode: WorkMode) => void;
+  referenceWindowOpen?: boolean;
+  onToggleReferenceWindow?: () => void;
 }
 
 type AppMode = 'object' | 'edit';
@@ -47,6 +49,8 @@ export const WorkspaceQuickControls: React.FC<WorkspaceQuickControlsProps> = ({
   onChangeEditSelectionMode,
   onToggleToolbar,
   onToggleWorkMode,
+  referenceWindowOpen = false,
+  onToggleReferenceWindow,
 }) => {
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const modeControlRef = useRef<HTMLDivElement | null>(null);
@@ -240,6 +244,28 @@ export const WorkspaceQuickControls: React.FC<WorkspaceQuickControlsProps> = ({
             );
           })}
         </div>
+      )}
+
+      {onToggleReferenceWindow &&
+        (activeAppId === 'modeler' ||
+          activeAppId === 'sculpt' ||
+          activeAppId === 'materials') && (
+        <button
+          type="button"
+          data-testid="reference-window-toggle-btn"
+          aria-pressed={referenceWindowOpen}
+          aria-label="Ventana de referencias"
+          title="Abrir o cerrar ventana flotante de referencias (PNG / JPEG)"
+          onClick={onToggleReferenceWindow}
+          className={`pointer-events-auto h-9 px-2.5 rounded-lg border flex items-center gap-1.5 text-xs font-semibold shadow-md transition-colors touch-manipulation whitespace-nowrap shrink-0 ${
+            referenceWindowOpen
+              ? 'bg-[#112433] hover:bg-[#173044] border-[#38bdf8]/70 text-[#7dd3fc]'
+              : 'bg-[#181a1f]/95 hover:bg-[#23262e] border-[#343a47] text-[#e4e6eb]'
+          }`}
+        >
+          <ImagePlus className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
+          <span className="hidden md:inline">Referencias</span>
+        </button>
       )}
     </div>
   );
