@@ -578,7 +578,7 @@ export default function LoopaCodeWebPage() {
               <div>
                 <h2 className="text-sm font-bold">Chat de diseño</h2>
                 <p className="mt-0.5 text-[11px] text-slate-500">
-                  Elige Tripo AI (3D directo), Gemini, ChatGPT, Claude, DeepSeek, Groq o Grok.
+                  Elige Gemini, Groq o el modelo local sin suscripciones.
                 </p>
               </div>
               <select

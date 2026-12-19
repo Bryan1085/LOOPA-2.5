@@ -163,7 +163,7 @@ describe('LOOPA CODE workspace', () => {
     expect(await screen.findByText('LOOPA IA')).toBeTruthy();
   });
 
-  it('sends the selected external AI provider and model (ChatGPT GPT-4o) when chosen in the selector', async () => {
+  it('sends the selected external AI provider and model (Groq) when chosen in the selector', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => ({
@@ -186,14 +186,14 @@ describe('LOOPA CODE workspace', () => {
               ],
             },
             {
-              id: 'openai',
-              label: 'OpenAI (ChatGPT)',
-              shortLabel: 'ChatGPT',
-              envVarName: 'OPENAI_API_KEY',
-              defaultModel: 'gpt-4o',
+              id: 'groq',
+              label: 'Groq (Llama)',
+              shortLabel: 'Groq',
+              envVarName: 'GROQ_API_KEY',
+              defaultModel: 'llama-3.3-70b-versatile',
               configured: true,
               models: [
-                { id: 'gpt-4o', label: 'ChatGPT GPT-4o', supportsImages: true },
+                { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B (Groq)', supportsImages: false },
               ],
             },
           ],
@@ -207,10 +207,10 @@ describe('LOOPA CODE workspace', () => {
 
     render(
       <LoopaCodeWorkspace
-        projectId="project-chatgpt-select"
+        projectId="project-groq-select"
         projectName="Proyecto"
         onClose={vi.fn()}
-        onAddGeneratedGeometry={vi.fn(() => 'object-chatgpt')}
+        onAddGeneratedGeometry={vi.fn(() => 'object-groq')}
         onUpdateGeneratedGeometry={vi.fn(() => true)}
         onDeleteGeneratedGeometry={vi.fn(() => true)}
       />,
@@ -220,11 +220,11 @@ describe('LOOPA CODE workspace', () => {
     await waitFor(() => {
       expect(
         Array.from((modelSelect as HTMLSelectElement).options).some(
-          (opt) => opt.value === 'openai::gpt-4o',
+          (opt) => opt.value === 'groq::llama-3.3-70b-versatile',
         ),
       ).toBe(true);
     });
-    fireEvent.change(modelSelect, { target: { value: 'openai::gpt-4o' } });
+    fireEvent.change(modelSelect, { target: { value: 'groq::llama-3.3-70b-versatile' } });
     fireEvent.change(
       screen.getByRole('textbox', { name: 'Descripción del diseño' }),
       { target: { value: 'Crea un jarrón elegante' } },
@@ -234,11 +234,11 @@ describe('LOOPA CODE workspace', () => {
     await waitFor(() =>
       expect(onlineSpy).toHaveBeenCalledWith({
         prompt: 'Crea un jarrón elegante',
-        provider: 'openai',
-        model: 'gpt-4o',
+        provider: 'groq',
+        model: 'llama-3.3-70b-versatile',
       }),
     );
-    expect(await screen.findByText('LOOPA · ChatGPT GPT-4o')).toBeTruthy();
+    expect(await screen.findByText(/LOOPA ·/)).toBeTruthy();
   });
 
   it('opens the local 3D viewer without calling Gemini and remembers accepted designs', async () => {

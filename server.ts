@@ -134,7 +134,7 @@ export async function createLoopaServer(): Promise<ReturnType<typeof createHttpS
 
       res.status(503).json({
         error:
-          'No hay ningún proveedor de IA configurado en el servidor (GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, etc.).',
+          'No hay ningún proveedor de IA gratuito configurado en el servidor (GEMINI_API_KEY o GROQ_API_KEY).',
       });
     } catch (error: any) {
       console.error('AI Advisor error:', error);

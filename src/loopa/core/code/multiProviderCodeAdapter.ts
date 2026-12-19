@@ -26,17 +26,10 @@ import {
   type GeminiCodeGenerationClient,
 } from './geminiCodeGenerationAdapter.ts';
 import { getGeminiModelName } from './geminiModelConfig.ts';
-import { createTripoCodeGenerationAdapter } from './tripoCodeAdapter.ts';
-
-type ExternalProviderId = Exclude<AiProviderId, 'gemini' | 'tripo'>;
+type ExternalProviderId = Exclude<AiProviderId, 'gemini'>;
 
 const PROVIDER_ENDPOINTS: Readonly<Record<ExternalProviderId, string>> = {
-  openai: 'https://api.openai.com/v1/chat/completions',
-  anthropic: 'https://api.anthropic.com/v1/messages',
-  deepseek: 'https://api.deepseek.com/chat/completions',
   groq: 'https://api.groq.com/openai/v1/chat/completions',
-  openrouter: 'https://openrouter.ai/api/v1/chat/completions',
-  xai: 'https://api.x.ai/v1/chat/completions',
 };
 
 const EXTERNAL_JSON_SCHEMA_APPENDIX = `
@@ -69,13 +62,7 @@ function shouldUseJsonResponseFormat(
   providerId: ExternalProviderId,
   modelId: string,
 ): boolean {
-  if (providerId === 'openai') {
-    return !/^o[1-9]/i.test(modelId);
-  }
-  if (providerId === 'deepseek') {
-    return modelId === 'deepseek-chat';
-  }
-  return providerId === 'groq' || providerId === 'xai';
+  return providerId === 'groq';
 }
 
 function parseProviderErrorStatus(
@@ -144,13 +131,11 @@ async function callOpenAiCompatibleChat(params: {
 }): Promise<string> {
   const entry = getProviderCatalogEntry(params.providerId);
   const endpoint = PROVIDER_ENDPOINTS[params.providerId];
-  const isReasoningModel =
-    (params.providerId === 'openai' && /^o[1-9]/i.test(params.modelId)) ||
-    (params.providerId === 'deepseek' && params.modelId === 'deepseek-reasoner');
+  const isReasoningModel = false;
 
   const formattedMessages: Array<Record<string, unknown>> = [
     {
-      role: params.providerId === 'openai' && isReasoningModel ? 'developer' : 'system',
+      role: 'system',
       content: params.systemInstruction,
     },
     ...params.messages.map((msg) => {
@@ -190,12 +175,6 @@ async function callOpenAiCompatibleChat(params: {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${params.apiKey}`,
   };
-  if (params.providerId === 'openrouter') {
-    headers['X-Title'] = 'LOOPA CODE 3D';
-    if (process.env.APP_URL?.trim()) {
-      headers['HTTP-Referer'] = process.env.APP_URL.trim();
-    }
-  }
 
   const response = await params.fetchImpl(endpoint, {
     method: 'POST',
@@ -236,83 +215,6 @@ async function callOpenAiCompatibleChat(params: {
   throw new Error(`${entry.shortLabel} no devolvió contenido de geometría.`);
 }
 
-async function callAnthropicMessages(params: {
-  modelId: string;
-  apiKey: string;
-  systemInstruction: string;
-  messages: Array<{
-    role: 'user' | 'assistant';
-    text: string;
-    images?: CodeGenerationRequest['referenceImages'];
-  }>;
-  fetchImpl: FetchLike;
-}): Promise<string> {
-  const entry = getProviderCatalogEntry('anthropic');
-  const formattedMessages = params.messages.map((msg) => {
-    if (msg.role === 'user' && msg.images && msg.images.length > 0) {
-      return {
-        role: 'user',
-        content: [
-          ...msg.images.map((img) => ({
-            type: 'image',
-            source: {
-              type: 'base64',
-              media_type: img.mimeType,
-              data: img.data,
-            },
-          })),
-          { type: 'text', text: msg.text },
-        ],
-      };
-    }
-    return {
-      role: msg.role,
-      content: msg.text,
-    };
-  });
-
-  const response = await params.fetchImpl(PROVIDER_ENDPOINTS.anthropic, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': params.apiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: params.modelId,
-      max_tokens: 4096,
-      temperature: 0.2,
-      system: params.systemInstruction,
-      messages: formattedMessages,
-    }),
-    signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
-  });
-
-  if (!response.ok) {
-    const detail = await readErrorDetail(response);
-    throw parseProviderErrorStatus(
-      entry.shortLabel,
-      entry.envVarName,
-      response.status,
-      detail,
-    );
-  }
-
-  const data = (await response.json()) as {
-    content?: Array<{ type?: string; text?: string }>;
-  };
-  const text = (data?.content ?? [])
-    .filter((block) => block.type === 'text' && typeof block.text === 'string')
-    .map((block) => block.text ?? '')
-    .join('\n')
-    .trim();
-
-  if (!text) {
-    throw new Error('Claude no devolvió contenido de geometría.');
-  }
-  return text;
-}
-
 export function createExternalCodeGenerationAdapter(params: {
   providerId: ExternalProviderId;
   apiKey: string;
@@ -340,7 +242,7 @@ export function createExternalCodeGenerationAdapter(params: {
       const modelId = chosenOption.id;
       if (request.referenceImages.length > 0 && !chosenOption.supportsImages) {
         throw new Error(
-          `El modelo ${chosenOption.label} no admite imágenes de referencia. Cambia a un modelo con visión (como GPT-4o, Claude Sonnet 4 o Gemini).`,
+          `El modelo ${chosenOption.label} no admite imágenes de referencia. Cambia a Gemini.`,
         );
       }
 
@@ -354,15 +256,6 @@ export function createExternalCodeGenerationAdapter(params: {
           images?: CodeGenerationRequest['referenceImages'];
         }>,
       ): Promise<string> => {
-        if (params.providerId === 'anthropic') {
-          return callAnthropicMessages({
-            modelId,
-            apiKey: params.apiKey,
-            systemInstruction,
-            messages,
-            fetchImpl,
-          });
-        }
         return callOpenAiCompatibleChat({
           providerId: params.providerId,
           modelId,
@@ -461,11 +354,8 @@ export function createMultiProviderCodeRegistry(options?: {
 
   const getStatus = (): CodeApiStatusResponse => {
     const providers = buildProviderStatuses();
-    const tripoConfigured = providers.find(
-      (item) => item.id === 'tripo' && item.configured,
-    );
     const firstConfigured =
-      tripoConfigured ?? providers.find((item) => item.configured) ?? null;
+      providers.find((item) => item.configured) ?? null;
     const defaultOption = firstConfigured
       ? getModelOption(firstConfigured.id, firstConfigured.defaultModel)
       : null;
@@ -500,9 +390,7 @@ export function createMultiProviderCodeRegistry(options?: {
       }
       targetProviderStatus = providers.find((item) => item.id === requestedProvider);
     } else {
-      targetProviderStatus =
-        providers.find((item) => item.id === 'tripo' && item.configured) ??
-        providers.find((item) => item.configured);
+      targetProviderStatus = providers.find((item) => item.configured);
     }
 
     if (!targetProviderStatus || !targetProviderStatus.configured) {
@@ -513,7 +401,7 @@ export function createMultiProviderCodeRegistry(options?: {
         statusCode: 503,
         error: targetEntry
           ? `${targetEntry.label} no está conectado: falta configurar ${targetEntry.envVarName} en Settings > Secrets (o en .env en el servidor).`
-          : 'No hay ningún modelo de IA conectado en el servidor. Configura GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY u otro proveedor en Settings > Secrets.',
+          : 'No hay ningún modelo de IA gratuito conectado en el servidor. Configura GEMINI_API_KEY o GROQ_API_KEY.',
       };
     }
 
@@ -562,26 +450,6 @@ export function createMultiProviderCodeRegistry(options?: {
       };
     }
 
-    if (targetProviderStatus.id === 'tripo') {
-      const tripoAdapter = createTripoCodeGenerationAdapter({
-        apiKey,
-        defaultModel: resolvedModelId,
-        fetchImpl,
-      });
-      return {
-        adapter: {
-          ...tripoAdapter,
-          generate: (req) =>
-            tripoAdapter.generate({
-              ...req,
-              model: resolvedModelId,
-            }),
-        },
-        resolvedProvider: 'tripo',
-        resolvedModel: resolvedModelId,
-      };
-    }
-
     const externalAdapter = createExternalCodeGenerationAdapter({
       providerId: targetProviderStatus.id,
       apiKey,
@@ -617,27 +485,13 @@ export async function adviseWithExternalProvider(params: {
 }): Promise<string | null> {
   const fetchImpl = params.fetchImpl ?? fetch;
   const order: ExternalProviderId[] = [
-    'openai',
-    'anthropic',
-    'deepseek',
     'groq',
-    'openrouter',
-    'xai',
   ];
 
   for (const providerId of order) {
     const apiKey = getEnvApiKey(providerId);
     if (!apiKey) continue;
     const entry = getProviderCatalogEntry(providerId);
-    if (providerId === 'anthropic') {
-      return callAnthropicMessages({
-        modelId: entry.defaultModel,
-        apiKey,
-        systemInstruction: params.systemInstruction,
-        messages: [{ role: 'user', text: params.userMessage }],
-        fetchImpl,
-      });
-    }
     return callOpenAiCompatibleChat({
       providerId,
       modelId: entry.defaultModel,

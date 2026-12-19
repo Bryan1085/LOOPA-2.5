@@ -1293,7 +1293,7 @@ export function LoopaCodeWorkspace({
                 </div>
                 <p className="mt-1 text-[9px] leading-relaxed text-slate-500">
                   {user
-                    ? 'Gemini, ChatGPT, Claude y demás modelos usan tus diseños subidos como referencia.'
+                    ? 'Gemini y Groq usan tus diseños subidos como referencia.'
                     : 'Conecta Google para subir modelos y entrenar a la IA.'}
                 </p>
                 {cloudModels.slice(0, 3).map((model) => (
@@ -1350,7 +1350,7 @@ export function LoopaCodeWorkspace({
                   </h2>
                   <p className="mt-0.5 truncate text-[10px] text-slate-500">
                     {codeApiAvailable
-                      ? 'Conectado con Tripo AI, Gemini, ChatGPT, Claude y más en el servidor'
+                      ? 'Conectado con Gemini, Groq y el modelo local'
                       : codeApiAvailable === false
                         ? 'Sin claves de IA en el servidor · modo local'
                         : 'Comprobando modelos de IA…'}
@@ -1362,7 +1362,7 @@ export function LoopaCodeWorkspace({
                     value={selectedAiChoice}
                     onChange={(event) => setSelectedAiChoice(event.target.value)}
                     className="h-8 max-w-[230px] rounded-lg border border-[#303642] bg-[#0b0e14] px-2 text-[10px] font-medium text-slate-200 outline-none focus:border-cyan-400/60"
-                    title="Elegir modelo de IA para modelado 3D (Tripo AI, Gemini, ChatGPT, Claude, DeepSeek, Groq, OpenRouter, Grok)"
+                    title="Elegir modelo de IA para modelado 3D (Gemini, Groq o local)"
                   >
                     <option value="auto">
                       {activeDefaultAi

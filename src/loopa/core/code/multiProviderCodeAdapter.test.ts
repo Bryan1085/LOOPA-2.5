@@ -26,7 +26,7 @@ describe('LOOPA CODE multi-provider AI adapters', () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   });
 
-  it('generates and validates a procedural 3D model via OpenAI / ChatGPT (with markdown fence stripping)', async () => {
+  it('generates and validates a procedural 3D model via Groq (with markdown fence stripping)', async () => {
     const fetchMock = vi.fn(async () =>
       mockJsonResponse({
         choices: [
@@ -36,12 +36,12 @@ describe('LOOPA CODE multi-provider AI adapters', () => {
                 '```json',
                 JSON.stringify({
                   mode: 'javascript',
-                  name: 'Copa ChatGPT',
-                  summary: 'Copa torneada generada con ChatGPT GPT-4o.',
+                  name: 'Copa Groq',
+                  summary: 'Copa torneada generada con Llama.',
                   script: `function build(loopa) {
   const cup = loopa.mesh.lathe([[0.01, 0], [0.22, 0.04], [0.06, 0.25], [0.25, 0.65]], 20);
   return {
-    title: 'Copa ChatGPT',
+    title: 'Copa Groq',
     objects: [{ name: 'Copa', mesh: cup, color: '#bae6fd', roughness: 0.1, metalness: 0.05 }]
   };
 }`,
@@ -55,90 +55,31 @@ describe('LOOPA CODE multi-provider AI adapters', () => {
     );
 
     const adapter = createExternalCodeGenerationAdapter({
-      providerId: 'openai',
-      apiKey: 'test-openai-key',
-      defaultModel: 'gpt-4o',
+      providerId: 'groq',
+      apiKey: 'test-groq-key',
+      defaultModel: 'llama-3.3-70b-versatile',
       fetchImpl: fetchMock as unknown as typeof fetch,
     });
 
     const serialized = await adapter.generate({
       prompt: 'Crea una copa de vidrio',
       referenceImages: [],
-      model: 'gpt-4o',
+      model: 'llama-3.3-70b-versatile',
     });
 
     const parsed = parseLoopaCodeModel(serialized);
-    expect(parsed.name).toBe('Copa ChatGPT');
+    expect(parsed.name).toBe('Copa Groq');
     expect(parsed.language).toBe('javascript');
     expect(parsed.mesh.vertices.length).toBeGreaterThan(20);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('https://api.openai.com/v1/chat/completions');
-    expect(JSON.parse(String(init.body)).model).toBe('gpt-4o');
+    expect(url).toBe('https://api.groq.com/openai/v1/chat/completions');
+    expect(JSON.parse(String(init.body)).model).toBe('llama-3.3-70b-versatile');
   });
 
-  it('repairs an invalid Anthropic Claude script in one automatic follow-up round', async () => {
-    let callCount = 0;
-    const fetchMock = vi.fn(async () => {
-      callCount += 1;
-      if (callCount === 1) {
-        return mockJsonResponse({
-          content: [
-            {
-              type: 'text',
-              text: JSON.stringify({
-                mode: 'javascript',
-                name: 'Mesa Claude',
-                summary: 'Primer intento con error.',
-                script: 'function build() { return { objects: [] }; }',
-              }),
-            },
-          ],
-        });
-      }
-      return mockJsonResponse({
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({
-              mode: 'javascript',
-              name: 'Mesa Claude',
-              summary: 'Mesa corregida por Claude.',
-              script: `function build(loopa) {
-  const board = loopa.mesh.createBox(1.4, 0.8, 0.12);
-  loopa.mesh.translate(board, 0, 0, 0.75);
-  return { title: 'Mesa Claude', objects: [{ name: 'Tablero', mesh: board, color: '#92400e' }] };
-}`,
-            }),
-          },
-        ],
-      });
-    });
-
-    const adapter = createExternalCodeGenerationAdapter({
-      providerId: 'anthropic',
-      apiKey: 'test-anthropic-key',
-      defaultModel: 'claude-sonnet-4-20250514',
-      fetchImpl: fetchMock as unknown as typeof fetch,
-    });
-
-    const serialized = await adapter.generate({
-      prompt: 'Crea una mesa',
-      referenceImages: [],
-    });
-
-    const parsed = parseLoopaCodeModel(serialized);
-    expect(parsed.name).toBe('Mesa Claude');
-    expect(parsed.mesh.vertices.length).toBeGreaterThan(4);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const [url] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('https://api.anthropic.com/v1/messages');
-  });
-
-  it('exposes configured providers in /api/code/status and routes explicit ChatGPT / Claude requests safely', async () => {
+  it('exposes configured providers in /api/code/status and routes explicit Groq requests safely', async () => {
     delete process.env.GEMINI_API_KEY;
-    process.env.OPENAI_API_KEY = 'sk-test-123';
-    delete process.env.ANTHROPIC_API_KEY;
+    process.env.GROQ_API_KEY = 'gsk-test-123';
 
     const fetchMock = vi.fn(async () =>
       mockJsonResponse({
@@ -186,8 +127,8 @@ describe('LOOPA CODE multi-provider AI adapters', () => {
       providers: Array<{ id: string; configured: boolean }>;
     };
     expect(statusJson.available).toBe(true);
-    expect(statusJson.provider).toBe('openai');
-    expect(statusJson.providers.find((p) => p.id === 'openai')?.configured).toBe(true);
+    expect(statusJson.provider).toBe('groq');
+    expect(statusJson.providers.find((p) => p.id === 'groq')?.configured).toBe(true);
     expect(statusJson.providers.find((p) => p.id === 'gemini')?.configured).toBe(false);
 
     const unconfiguredRes = await fetch(`${baseUrl}/generate`, {
@@ -195,19 +136,19 @@ describe('LOOPA CODE multi-provider AI adapters', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         prompt: 'Crea un pedestal',
-        provider: 'anthropic',
-        model: 'claude-sonnet-4-20250514',
+        provider: 'openai',
+        model: 'gpt-4o',
       }),
     });
-    expect(unconfiguredRes.status).toBe(503);
+    expect(unconfiguredRes.status).toBe(400);
 
     const genRes = await fetch(`${baseUrl}/generate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         prompt: 'Crea un pedestal',
-        provider: 'openai',
-        model: 'gpt-4.1',
+        provider: 'groq',
+        model: 'llama-3.3-70b-versatile',
       }),
     });
     expect(genRes.status).toBe(200);
@@ -216,8 +157,8 @@ describe('LOOPA CODE multi-provider AI adapters', () => {
       provider: string;
       modelId: string;
     };
-    expect(genJson.provider).toBe('openai');
-    expect(genJson.modelId).toBe('gpt-4.1');
+    expect(genJson.provider).toBe('groq');
+    expect(genJson.modelId).toBe('llama-3.3-70b-versatile');
     expect(parseLoopaCodeModel(genJson.model).name).toBe('Pedestal OpenAI');
   });
 });
