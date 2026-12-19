@@ -99,6 +99,7 @@ import {
 } from '../core/modifiers/evaluateModifiers';
 import { clampVerticesForMirrorClipping } from '../core/modifiers/mirrorModifier';
 import { ModifierSlot, ModifierTransformRef, normalizeMirrorParams } from '../core/modifiers/types';
+import { normalizeBooleanParams } from '../core/modifiers/booleanModifier';
 import {
   BoxSelectRect,
   EMPTY_MODIFIER_STATE,
@@ -1771,6 +1772,7 @@ export class ViewportEngine {
             scale: objData.transform.scale,
           },
           sceneTransformRefs: this.sceneTransformRefs,
+          sceneObjects: Array.from(this.currentObjectsData.values()),
         });
         visual.editableMesh = evalRes.hasActiveModifiers
           ? EditableMesh.fromJSON(evalRes.mesh)
@@ -2879,14 +2881,29 @@ export class ViewportEngine {
           }
         : ref,
     );
+    const draggedObjData = this.currentObjectsData.get(objectId);
+    const allSceneObjects = Array.from(this.currentObjectsData.values());
     for (const other of this.visuals.values()) {
       if (!other.modifiers || other.modifiers.length === 0) continue;
-      const refsDragged = other.modifiers.some(
-        (m) =>
-          m.enabled &&
-          m.type === 'mirror' &&
-          normalizeMirrorParams(m.params).mirrorObjectId === objectId,
-      );
+      const refsDragged = other.modifiers.some((m) => {
+        if (!m.enabled || m.showInViewport === false) return false;
+        if (m.type === 'mirror') {
+          return normalizeMirrorParams(m.params).mirrorObjectId === objectId;
+        }
+        if (m.type === 'boolean') {
+          const bp = normalizeBooleanParams(m.params);
+          if (other.id === objectId && bp.targetObjectId) return true;
+          if (bp.operandType === 'object' && bp.targetObjectId === objectId) return true;
+          if (
+            bp.operandType === 'collection' &&
+            bp.targetCollectionId &&
+            draggedObjData?.collectionId === bp.targetCollectionId
+          ) {
+            return true;
+          }
+        }
+        return false;
+      });
       if (!refsDragged) continue;
       const ownerObj = this.currentObjectsData.get(other.id);
       if (!ownerObj) continue;
@@ -2899,6 +2916,7 @@ export class ViewportEngine {
       const evalRes = evaluateObjectModifiers(ownerObj.mesh, other.modifiers, {
         ownerTransform: ownerRef,
         sceneTransformRefs: this.sceneTransformRefs,
+        sceneObjects: allSceneObjects,
       });
       other.hasActiveModifiers = evalRes.hasActiveModifiers;
       other.editableMesh = evalRes.hasActiveModifiers
@@ -2939,6 +2957,7 @@ export class ViewportEngine {
       const evalRes = evaluateObjectModifiers(nextMesh.toJSON(), visual.modifiers, {
         ownerTransform: ownerRef,
         sceneTransformRefs: this.sceneTransformRefs,
+        sceneObjects: Array.from(this.currentObjectsData.values()),
       });
       visual.hasActiveModifiers = evalRes.hasActiveModifiers;
       visual.editableMesh = evalRes.hasActiveModifiers
@@ -4585,6 +4604,7 @@ export class ViewportEngine {
     if (mods.length === 0) return '';
     const refMap = new Map(transformRefs.map((r) => [r.id, r]));
     const refTransforms: ModifierTransformRef[] = [];
+    const cutterMeshRevs: Array<{ id: string; v: number; f: number; x: number; y: number; z: number; modCount: number }> = [];
     let needsOwner = false;
     for (const m of mods) {
       if (!m.enabled || m.showInViewport === false) continue;
@@ -4595,12 +4615,51 @@ export class ViewportEngine {
           const targetRef = refMap.get(p.mirrorObjectId);
           if (targetRef) refTransforms.push(targetRef);
         }
+      } else if (m.type === 'boolean') {
+        const bp = normalizeBooleanParams(m.params);
+        if (bp.operandType === 'object' && bp.targetObjectId) {
+          needsOwner = true;
+          const targetRef = refMap.get(bp.targetObjectId);
+          if (targetRef) refTransforms.push(targetRef);
+          const cutterObj = this.currentObjectsData.get(bp.targetObjectId);
+          if (cutterObj && cutterObj.objectType === 'mesh') {
+            const firstV = cutterObj.mesh.vertices[0]?.position;
+            cutterMeshRevs.push({
+              id: cutterObj.id,
+              v: cutterObj.mesh.vertices.length,
+              f: cutterObj.mesh.faces.length,
+              x: firstV ? firstV[0] : 0,
+              y: firstV ? firstV[1] : 0,
+              z: firstV ? firstV[2] : 0,
+              modCount: cutterObj.modifiers?.filter((cm) => cm.enabled).length ?? 0,
+            });
+          }
+        } else if (bp.operandType === 'collection' && bp.targetCollectionId) {
+          needsOwner = true;
+          for (const candidate of this.currentObjectsData.values()) {
+            if (candidate.collectionId === bp.targetCollectionId && candidate.objectType === 'mesh') {
+              const targetRef = refMap.get(candidate.id);
+              if (targetRef) refTransforms.push(targetRef);
+              const firstV = candidate.mesh.vertices[0]?.position;
+              cutterMeshRevs.push({
+                id: candidate.id,
+                v: candidate.mesh.vertices.length,
+                f: candidate.mesh.faces.length,
+                x: firstV ? firstV[0] : 0,
+                y: firstV ? firstV[1] : 0,
+                z: firstV ? firstV[2] : 0,
+                modCount: candidate.modifiers?.filter((cm) => cm.enabled).length ?? 0,
+              });
+            }
+          }
+        }
       }
     }
     return JSON.stringify({
       mods,
       owner: needsOwner ? objData.transform : null,
       refs: refTransforms,
+      cutters: cutterMeshRevs,
     });
   }
 
@@ -4892,6 +4951,7 @@ export class ViewportEngine {
               const evalRes = evaluateObjectModifiers(viewportSourceMesh.toJSON(), visual.modifiers, {
                 ownerTransform: ownerRef,
                 sceneTransformRefs: this.sceneTransformRefs,
+                sceneObjects: Array.from(this.currentObjectsData.values()),
               });
               visual.hasActiveModifiers = evalRes.hasActiveModifiers;
               visual.editableMesh = evalRes.hasActiveModifiers
@@ -5274,6 +5334,7 @@ export class ViewportEngine {
             scale: objData.transform.scale,
           },
           sceneTransformRefs: this.sceneTransformRefs,
+          sceneObjects: Array.from(this.currentObjectsData.values()),
         });
         visual.editableMesh = evalRes.hasActiveModifiers
           ? EditableMesh.fromJSON(evalRes.mesh)

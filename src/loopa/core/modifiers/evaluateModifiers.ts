@@ -81,12 +81,15 @@ function buildModifierCacheKey(
   modifiers: ModifierSlot[],
   ownerTransform?: ModifierTransformRef,
   sceneTransformRefs?: ModifierTransformRef[],
+  sceneObjects?: SceneObjectData[],
   stopAtModifierId?: string,
   isApplying = false,
   multires?: SerializedMultiresData,
 ): string {
   const baseId = getMeshIdentityId(baseMesh);
   const referencedMirrorIds = new Set<string>();
+  const referencedBooleanIds = new Set<string>();
+  const referencedCollectionIds = new Set<string>();
   const activeSpecs: Array<{
     id: string;
     type: string;
@@ -151,7 +154,12 @@ function buildModifierCacheKey(
         });
       } else if (mod.type === 'boolean') {
         const bp = normalizeBooleanParams(mod.params);
-        if (bp.targetObjectId) referencedMirrorIds.add(bp.targetObjectId);
+        if (bp.operandType === 'object' && bp.targetObjectId) {
+          referencedMirrorIds.add(bp.targetObjectId);
+          referencedBooleanIds.add(bp.targetObjectId);
+        } else if (bp.operandType === 'collection' && bp.targetCollectionId) {
+          referencedCollectionIds.add(bp.targetCollectionId);
+        }
         activeSpecs.push({
           id: mod.id,
           type: mod.type,
@@ -173,6 +181,23 @@ function buildModifierCacheKey(
     if (isTarget) break;
   }
 
+  const cutterMeshEntries: Array<{ id: string; meshId: number; modCount: number }> = [];
+  if (sceneObjects && (referencedBooleanIds.size > 0 || referencedCollectionIds.size > 0)) {
+    for (const obj of sceneObjects) {
+      if (obj.objectType !== 'mesh') continue;
+      const matchesObj = referencedBooleanIds.has(obj.id);
+      const matchesCol = Boolean(obj.collectionId && referencedCollectionIds.has(obj.collectionId));
+      if (matchesObj || matchesCol) {
+        referencedMirrorIds.add(obj.id);
+        cutterMeshEntries.push({
+          id: obj.id,
+          meshId: getMeshIdentityId(obj.mesh),
+          modCount: obj.modifiers?.filter((m) => m.enabled).length ?? 0,
+        });
+      }
+    }
+  }
+
   const relevantRefs: ModifierTransformRef[] = [];
   if (referencedMirrorIds.size > 0 && sceneTransformRefs) {
     for (const ref of sceneTransformRefs) {
@@ -189,6 +214,7 @@ function buildModifierCacheKey(
     mods: activeSpecs,
     owner: referencedMirrorIds.size > 0 ? ownerTransform ?? null : null,
     refs: relevantRefs,
+    cutters: cutterMeshEntries,
   });
 }
 
@@ -202,6 +228,7 @@ export function evaluateObjectModifiers(
     stopAtModifierId?: string;
     isApplying?: boolean;
     multires?: SerializedMultiresData;
+    visitedObjectIds?: Set<string>;
   } = {},
 ): ModifierEvaluationResult {
   const isApplying = Boolean(options.isApplying);
@@ -220,6 +247,7 @@ export function evaluateObjectModifiers(
     modifiers,
     options.ownerTransform,
     options.sceneTransformRefs,
+    options.sceneObjects,
     options.stopAtModifierId,
     isApplying,
     options.multires,
@@ -325,6 +353,36 @@ export function evaluateObjectModifiers(
       }
     } else if (mod.type === 'boolean') {
       const boolParams = normalizeBooleanParams(mod.params);
+      const visited = options.visitedObjectIds ?? new Set<string>();
+      if (options.ownerTransform?.id) visited.add(options.ownerTransform.id);
+
+      const resolveCutterMesh = (cutterObj: SceneObjectData): SerializedEditableMesh => {
+        if (
+          cutterObj.modifiers &&
+          cutterObj.modifiers.length > 0 &&
+          hasActiveViewportModifiers(cutterObj.modifiers) &&
+          !visited.has(cutterObj.id)
+        ) {
+          const nextVisited = new Set(visited);
+          nextVisited.add(cutterObj.id);
+          const cutterOwnerRef: ModifierTransformRef = {
+            id: cutterObj.id,
+            position: cutterObj.transform.position,
+            rotation: cutterObj.transform.rotation,
+            scale: cutterObj.transform.scale,
+          };
+          const cutterEval = evaluateObjectModifiers(cutterObj.mesh, cutterObj.modifiers, {
+            ownerTransform: cutterOwnerRef,
+            sceneTransformRefs: options.sceneTransformRefs,
+            sceneObjects: options.sceneObjects,
+            isApplying,
+            visitedObjectIds: nextVisited,
+          });
+          return cutterEval.hasActiveModifiers ? cutterEval.mesh : cutterObj.mesh;
+        }
+        return cutterObj.mesh;
+      };
+
       let cutterRef: ModifierTransformRef | undefined = undefined;
       let cutterMesh: SerializedEditableMesh | null = null;
 
@@ -335,7 +393,15 @@ export function evaluateObjectModifiers(
         if (options.sceneObjects) {
           const cutterObj = options.sceneObjects.find((o) => o.id === boolParams.targetObjectId);
           if (cutterObj && cutterObj.objectType === 'mesh') {
-            cutterMesh = cutterObj.mesh;
+            cutterMesh = resolveCutterMesh(cutterObj);
+            if (!cutterRef) {
+              cutterRef = {
+                id: cutterObj.id,
+                position: cutterObj.transform.position,
+                rotation: cutterObj.transform.rotation,
+                scale: cutterObj.transform.scale,
+              };
+            }
           }
         }
       } else if (
@@ -344,12 +410,23 @@ export function evaluateObjectModifiers(
         options.sceneObjects
       ) {
         const colObjects = options.sceneObjects.filter(
-          (o) => o.collectionId === boolParams.targetCollectionId && o.objectType === 'mesh',
+          (o) =>
+            o.collectionId === boolParams.targetCollectionId &&
+            o.objectType === 'mesh' &&
+            o.id !== options.ownerTransform?.id,
         );
         if (colObjects.length > 0) {
-          cutterMesh = colObjects[0].mesh;
+          cutterMesh = resolveCutterMesh(colObjects[0]);
           if (options.sceneTransformRefs) {
             cutterRef = options.sceneTransformRefs.find((r) => r.id === colObjects[0].id);
+          }
+          if (!cutterRef) {
+            cutterRef = {
+              id: colObjects[0].id,
+              position: colObjects[0].transform.position,
+              rotation: colObjects[0].transform.rotation,
+              scale: colObjects[0].transform.scale,
+            };
           }
         }
       }
@@ -402,6 +479,7 @@ export function applySingleModifierToMesh(
   targetModifierId: string,
   ownerTransform?: ModifierTransformRef,
   sceneTransformRefs?: ModifierTransformRef[],
+  sceneObjects?: SceneObjectData[],
 ): ApplyModifierResult {
   const targetIdx = modifiers.findIndex((m) => m.id === targetModifierId);
   if (targetIdx < 0) {
@@ -411,6 +489,7 @@ export function applySingleModifierToMesh(
   const evalRes = evaluateObjectModifiers(baseMesh, modifiers, {
     ownerTransform,
     sceneTransformRefs,
+    sceneObjects,
     stopAtModifierId: targetModifierId,
     isApplying: true,
   });
@@ -484,6 +563,7 @@ export function evaluateObjectsForExport(
     const res = evaluateObjectModifiers(baseMesh, exportModifiers, {
       ownerTransform: owner,
       sceneTransformRefs: refs,
+      sceneObjects: allSceneObjects,
       isApplying: true,
     });
     if (!res.hasActiveModifiers) {

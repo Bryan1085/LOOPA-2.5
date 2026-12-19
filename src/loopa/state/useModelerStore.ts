@@ -7548,6 +7548,7 @@ export function useModelerStore() {
         modifierId,
         ownerRef,
         sceneTransformRefs,
+        renderedObjects,
       );
       if (!res.success || !res.mesh) {
         showToast(res.error ?? 'No se pudo aplicar el modificador');
@@ -9770,7 +9771,7 @@ export function useModelerStore() {
       evaluatedFaceCount: evalRes.mesh.faces.length,
       hasActiveModifiers: evalRes.hasActiveModifiers,
     };
-  }, [renderedSelectedObject, sceneTransformRefs]);
+  }, [renderedObjects, renderedSelectedObject, sceneTransformRefs]);
 
   const proportionalModifierWarning = useMemo(() => {
     if (

@@ -586,12 +586,34 @@ export class EditableMesh {
     if (area < 0) indices.reverse();
 
     const triangles: [number, number, number][] = [];
-    const remaining = [...indices];
-    let guard = 0;
-    const maxGuard = n * n;
-
     const cross2D = (a: number[], b: number[], c: number[]) =>
       (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+
+    // Filter strictly collinear interior vertices from the working ring so they never block valid ears
+    const remaining: number[] = [];
+    for (let i = 0; i < indices.length; i++) {
+      const iPrev = indices[(i - 1 + indices.length) % indices.length];
+      const iCurr = indices[i];
+      const iNext = indices[(i + 1) % indices.length];
+      const a = proj[iPrev];
+      const b = proj[iCurr];
+      const c = proj[iNext];
+      const cr = cross2D(a, b, c);
+      const abx = b[0] - a[0];
+      const aby = b[1] - a[1];
+      const bcx = c[0] - b[0];
+      const bcy = c[1] - b[1];
+      const dot = abx * bcx + aby * bcy;
+      if (Math.abs(cr) <= 1e-7 && dot > 0) continue;
+      remaining.push(iCurr);
+    }
+    if (remaining.length < 3) {
+      remaining.length = 0;
+      remaining.push(...indices);
+    }
+
+    let guard = 0;
+    const maxGuard = n * n;
 
     const pointInTri = (p: number[], a: number[], b: number[], c: number[]) => {
       const c1 = cross2D(a, b, p);
