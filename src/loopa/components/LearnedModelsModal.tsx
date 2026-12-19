@@ -490,16 +490,6 @@ export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2">
-            <a
-              href="/library"
-              target="_blank"
-              rel="noreferrer"
-              className="flex h-9 items-center gap-1.5 rounded-lg border border-cyan-400/30 px-2.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/10"
-              title="Abrir página web pública de modelos 3D"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Web BD Pública</span>
-            </a>
             {user ? (
               <div className="flex items-center gap-2 rounded-lg border border-[#2c3342] bg-[#161b24] px-2.5 py-1.5 text-[11px]">
                 <Cloud className="h-3.5 w-3.5 text-emerald-400" />
@@ -552,15 +542,6 @@ export const LearnedModelsModal: React.FC<LearnedModelsModalProps> = ({
             {localSuccess && (
               <div className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-400/30 bg-emerald-950/35 px-3 py-2 text-xs text-emerald-100">
                 <span>{localSuccess}</span>
-                <a
-                  href="/library"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-cyan-200 underline underline-offset-2 hover:text-cyan-100"
-                >
-                  <span>Ver en BD Web</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
               </div>
             )}
           </div>

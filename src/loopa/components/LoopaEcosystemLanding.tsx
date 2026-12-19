@@ -423,14 +423,13 @@ export function LoopaEcosystemLanding({
             </button>
           </div>
 
-          <a
-            href="/library"
-            target="_blank"
-            rel="noreferrer"
+          <button
+            type="button"
+            onClick={onOpenCode}
             className="flex items-center gap-1.5 rounded-xl border border-cyan-400/35 bg-cyan-500/10 px-3.5 py-2 text-xs font-semibold text-cyan-200 transition-colors hover:bg-cyan-500/20"
           >
             <Globe className="h-4 w-4" /> BD Pública Web
-          </a>
+          </button>
           <button
             type="button"
             onClick={onSyncProject}

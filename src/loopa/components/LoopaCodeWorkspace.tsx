@@ -594,6 +594,14 @@ export function LoopaCodeWorkspace({
           })()
         : null;
 
+    const isAdvicePrompt =
+      /^(?:cómo|como|qué|que|por qué|porque|ayúdame|ayudame|explica|explicame|dime|sugiere|recomienda|cuál|cual)\b/i.test(
+        request,
+      ) ||
+      /\b(mejor forma|modificador|workflow|flujo de trabajo|profesor|tutorial|academia)\b/i.test(
+        request,
+      );
+
     let usedOnline = false;
     let usedModelLabel: string | undefined;
     try {
@@ -635,6 +643,61 @@ export function LoopaCodeWorkspace({
           : provMeta
             ? `${provMeta.shortLabel} (${resolvedForBadge.model})`
             : resolvedForBadge.model;
+      }
+
+      if (isAdvicePrompt) {
+        if (!onlineAvailable) {
+          throw new Error(
+            'El chat necesita Gemini o Groq configurado para responder consejos y dudas de IA.',
+          );
+        }
+        const response = await fetch('/api/ai/advise', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt: request,
+            chatHistory: activeChat.messages.slice(-8).map((message) => ({
+              role: message.role,
+              text: message.text,
+            })),
+            projectContext: {
+              projectName,
+              sceneObjects: sceneObjects?.map((object) => ({
+                id: object.id,
+                name: object.name,
+                objectType: object.objectType,
+              })) ?? [],
+            },
+          }),
+        });
+        const payload = (await response.json()) as { advice?: string; error?: string };
+        if (!response.ok) {
+          throw new Error(payload.error || 'No se pudo obtener respuesta de la IA.');
+        }
+        if (!payload.advice?.trim()) {
+          throw new Error('La IA no devolvió una respuesta.');
+        }
+        persistChat({
+          ...activeChat,
+          title:
+            activeChat.messages.length === 0
+              ? makeChatTitle(request)
+              : activeChat.title,
+          messages: [
+            ...messages,
+            createMessage(
+              'assistant',
+              payload.advice.trim(),
+              false,
+              'online',
+              usedModelLabel,
+            ),
+          ],
+          design: activeChat.design,
+          linkedObjectId: activeChat.linkedObjectId,
+        });
+        setNotice('Respuesta de IA añadida al chat unificado.');
+        return;
       }
 
       let activeCloudModels = cloudModels;
@@ -1002,25 +1065,18 @@ export function LoopaCodeWorkspace({
             <CloudUpload className="h-4 w-4" />
             <span className="hidden md:inline">Subir modelo</span>
           </button>
-          <a
-            href="/library"
-            target="_blank"
-            rel="noreferrer"
+          <button
+            type="button"
+            onClick={() => {
+              setDbModalTab('library');
+              setDbModalOpen(true);
+            }}
             className="flex h-9 items-center gap-2 rounded-lg border border-cyan-400/25 px-3 text-xs font-semibold text-cyan-100 hover:bg-cyan-400/5"
-            title="Abrir biblioteca comunitaria web"
+            title="Abrir la BD Pública dentro de LOOPA CODE"
           >
             <ExternalLink className="h-4 w-4" />
             <span className="hidden lg:inline">BD Pública Web</span>
-          </a>
-          <a
-            href="/code"
-            target="_blank"
-            rel="noreferrer"
-            className="flex h-9 items-center gap-2 rounded-lg border border-cyan-400/25 px-3 text-xs font-semibold text-cyan-100 hover:bg-cyan-400/5"
-          >
-            <ExternalLink className="h-4 w-4" />
-            <span className="hidden sm:inline">LOOPA CODE Web</span>
-          </a>
+          </button>
           <button
             type="button"
             onClick={onClose}

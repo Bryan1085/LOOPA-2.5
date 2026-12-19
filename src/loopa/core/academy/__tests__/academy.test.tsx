@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { LoopaAiAdvisorModal } from '../../../components/LoopaAiAdvisorModal';
 import { TutorialFloatingHud } from '../../../components/academy/TutorialFloatingHud';
 import { TutorialSpotlightOverlay } from '../../../components/academy/TutorialSpotlightOverlay';
 import { createPrimitiveMesh } from '../../mesh/primitives';
@@ -236,46 +235,6 @@ describe('Academia LOOPA — Core & Ecosystem Tutorials', () => {
 });
 
 describe('Academia LOOPA — UI Components', () => {
-  it('renders all ecosystem tutorials in LoopaAiAdvisorModal, filters by difficulty, and starts a tutorial', () => {
-    const onStartTutorial = vi.fn();
-    const onClose = vi.fn();
-
-    render(
-      <LoopaAiAdvisorModal
-        isOpen
-        onClose={onClose}
-        selectedObject={null}
-        workMode="object"
-        activeAppId="modeler"
-        sceneObjects={[]}
-        academyProgress={{
-          completedTutorialIds: ['donut'],
-          tutorialStepBookmarks: {},
-          activeSession: null,
-        }}
-        onStartTutorial={onStartTutorial}
-      />,
-    );
-
-    expect(screen.getByRole('heading', { name: 'Academia LOOPA' })).toBeInTheDocument();
-    expect(screen.getByText('1/14 completados')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Básico (9)' })).toBeInTheDocument();
-    expect(screen.getByText('1. Crear una dona')).toBeInTheDocument();
-    expect(screen.getByText('14. Crear formas simples con Sculpt')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('academy-filter-basico'));
-    expect(screen.queryByText('1. Crear una dona')).not.toBeInTheDocument();
-    expect(screen.getByText('6. Crear una flor')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('academy-filter-principiante'));
-    expect(screen.getByText('1. Crear una dona')).toBeInTheDocument();
-    expect(screen.queryByText('6. Crear una flor')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId('academy-start-coffee_mug'));
-    expect(onStartTutorial).toHaveBeenCalledWith('coffee_mug', 0);
-    expect(onClose).toHaveBeenCalled();
-  });
-
   it('renders TutorialFloatingHud controls, completion state, pause toggle, and offline Q&A', () => {
     const donut = getTutorialById('donut')!;
     const onNext = vi.fn();

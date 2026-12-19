@@ -5398,16 +5398,18 @@ export default function App() {
 
             <div className="pt-2 border-t border-border flex items-center justify-between gap-2 text-[11px]">
               <span className="text-muted-foreground">Catálogo web de aprendizaje IA</span>
-              <a
-                href="/library"
-                target="_blank"
-                rel="noreferrer"
+              <button
+                type="button"
+                onClick={() => {
+                  setShowShareModal(false);
+                  setGalleryDbModalOpen(true);
+                }}
                 data-testid="share-modal-open-web-db"
                 className="inline-flex items-center gap-1 font-semibold text-cyan-300 hover:text-cyan-200"
               >
                 <span>Ver BD Web pública</span>
                 <ExternalLink className="w-3 h-3" />
-              </a>
+              </button>
             </div>
           </div>
         </div>
